@@ -16,6 +16,7 @@ zenith_test(PatchFileTests zenith_patch)
 zenith_test(ModulationTests zenith_modulation)
 zenith_test(PreviewIntegrationTests zenith_app)
 zenith_test(SessionStressTests zenith_summit)
+zenith_test(SessionScriptTests zenith_app)
 
 # The only target that links a physical backend. It never opens a port.
 zenith_test(WinmmBoundaryTests zenith_summit TaureonMidiEngine::WinmmTransport)

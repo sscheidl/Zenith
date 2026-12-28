@@ -38,9 +38,10 @@ target_include_directories(zenith_patch PUBLIC include)
 target_link_libraries(zenith_patch PUBLIC TaureonMidiEngine::MidiEngine)
 zenith_warnings(zenith_patch)
 
-# One-way glue from session observations to the preview.
+# Glue above the session: the one-way feed to the preview and the session script runner.
 add_library(zenith_app STATIC
-    src/app/PreviewFeed.cpp)
+    src/app/PreviewFeed.cpp
+    src/app/SessionScript.cpp)
 target_link_libraries(zenith_app PUBLIC zenith_summit zenith_modulation)
 zenith_warnings(zenith_app)
 
@@ -59,6 +60,13 @@ zenith_warnings(zenith_listen)
 add_executable(zenith_probe apps/zenith_probe.cpp)
 target_link_libraries(zenith_probe PRIVATE TaureonMidiEngine::WinmmTransport)
 zenith_warnings(zenith_probe)
+
+# Runs a SummitSession on a physical port. Everything it transmits goes through the
+# session, so it can send the mapped parameters only; without a set step it opens the
+# input alone. Run it only with the owner's approval.
+add_executable(zenith_session apps/zenith_session.cpp)
+target_link_libraries(zenith_session PRIVATE zenith_app TaureonMidiEngine::WinmmTransport)
+zenith_warnings(zenith_session)
 
 # The preview must not be able to write to a device. Keep that a build-time fact:
 # neither the model nor the preview program may link anything that can send MIDI.

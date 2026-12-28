@@ -85,8 +85,9 @@ Everything generated lands in `build/`, which is ignored by git and can be delet
 | `zenith_modulation` | nothing | LFO model, snapshots, HTML rendering |
 | `zenith_summit` | engine Core | Parameter map, CC pair and NRPN assembly, session |
 | `zenith_patch` | engine Core | `.syx` classification on the engine's framing and file handling |
-| `zenith_app` | `zenith_summit`, `zenith_modulation` | One-way feed from session observations to the preview |
+| `zenith_app` | `zenith_summit`, `zenith_modulation` | One-way feed from session observations to the preview; session script runner |
 | `zenith_preview` | `zenith_modulation` | Shows the reference fixtures |
+| `zenith_session` | `zenith_app`, engine WinMM | Runs a session script on a physical port; sends only through the session |
 
 `CMakeLists.txt` fails the configure step if `zenith_modulation` or `zenith_preview`
 ever links anything else: the preview has no device write path by construction.
@@ -98,6 +99,7 @@ ever links anything else: the preview has no device write path by construction.
 | `ControlStreamTests` | Parameter map, CC pair and NRPN encoding and assembly |
 | `SessionTests` | Channels and parts, limits, incomplete sequences, echo, failures |
 | `SessionStressTests` | The session with handlers on several threads, an editor sending and a reader polling; five runs of 20,000 rounds |
+| `SessionScriptTests` | Script steps for `zenith_session`: what is accepted, what is sent, what is reported |
 | `PatchFileTests` | File shapes and byte-preserving round trips on synthetic data |
 | `ModulationTests` | LFO model, fixtures, repeatable output |
 | `PreviewIntegrationTests` | Fake MIDI stream to snapshot, with nothing transmitted |
