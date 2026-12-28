@@ -91,6 +91,9 @@ struct SessionEvent {
     std::optional<ParamId> param;
     std::optional<std::uint16_t> value;
     std::string detail;
+    // True when `value` became the visible state. A local edit that a newer device edit
+    // or a mode change overtook during the send is reported with false.
+    bool applied{};
 };
 
 // Notes and clock are not parameters, but the modulation preview needs them with the
@@ -164,7 +167,7 @@ private:
     void apply_incoming(Nanos now, Slot slot, const ControlValue& value);
     void push_event(EventKind kind, Nanos now, std::uint8_t channel, std::optional<Slot> slot,
                     std::optional<ParamId> param, std::optional<std::uint16_t> value,
-                    std::string detail = {});
+                    std::string detail = {}, bool applied = false);
     void note_events(Nanos now, const std::vector<StreamNote>& notes);
     void expire_echoes(Nanos now);
     void drop_volatile(Nanos now, const std::string& reason);

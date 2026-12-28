@@ -12,7 +12,9 @@ namespace zenith::app {
 // const reference and has no access to the session or its transport.
 //
 // Values Zenith itself sent (local edits) also become the preview's base, because they
-// are the value the editor shows; they are not device confirmations.
+// are the value the editor shows; they are not device confirmations. A send that a newer
+// device edit overtook is skipped. Reported input loss makes the phase unavailable until
+// the next retrigger.
 void feed_preview(modulation::LfoPreview& preview, summit::Slot slot,
                   const std::vector<summit::SessionEvent>& events,
                   const std::vector<summit::PerformanceEvent>& performance);

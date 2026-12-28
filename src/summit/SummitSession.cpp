@@ -204,7 +204,7 @@ taureon::midi::Result<void> SummitSession::set_parameter(const ParamId id,
                    std::string(to_string(origin)) + "; a device edit arrived during the send");
         return Result<void>::success();
     }
-    push_event(EventKind::local_edit, now, channel, slot, id, value, to_string(origin));
+    push_event(EventKind::local_edit, now, channel, slot, id, value, to_string(origin), true);
     current = {value, origin, sequence, now, sending_echoed_};
     return Result<void>::success();
 }
@@ -347,16 +347,18 @@ void SummitSession::apply_incoming(const Nanos now, const Slot slot, const Contr
         return;
     }
     const auto sequence = next_sequence_;
-    push_event(EventKind::device_edit, now, value.channel, slot, value.param, value.value);
+    push_event(EventKind::device_edit, now, value.channel, slot, value.param, value.value, {},
+               true);
     current = {value.value, Origin::device, sequence, now, false};
 }
 
 void SummitSession::push_event(const EventKind kind, const Nanos now, const std::uint8_t channel,
                                const std::optional<Slot> slot, const std::optional<ParamId> param,
-                               const std::optional<std::uint16_t> value, std::string detail) {
+                               const std::optional<std::uint16_t> value, std::string detail,
+                               const bool applied) {
     push_bounded(events_,
                  SessionEvent{kind, next_sequence_++, now, channel, slot, param, value,
-                              std::move(detail)},
+                              std::move(detail), applied},
                  max_queued_events);
 }
 

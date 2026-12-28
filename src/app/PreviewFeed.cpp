@@ -6,7 +6,8 @@ namespace zenith::app {
 namespace {
 
 // The two queues are each in time order; replay them merged so a note and a phase
-// change keep their relative order. At equal times parameter events go first.
+// change keep their relative order. At equal times parameter events go first and a loss
+// goes last: whether a note came before or after it is unknown, so the phase is dropped.
 struct Step {
     summit::Nanos time;
     const summit::SessionEvent* event{};
@@ -22,15 +23,23 @@ void feed_preview(modulation::LfoPreview& preview, const summit::Slot slot,
     steps.reserve(events.size() + performance.size());
     for (const auto& event : events) steps.push_back({event.time, &event, nullptr});
     for (const auto& item : performance) steps.push_back({item.time, nullptr, &item});
-    std::stable_sort(steps.begin(), steps.end(),
-                     [](const Step& a, const Step& b) { return a.time < b.time; });
+    const auto is_loss = [](const Step& step) {
+        return step.event != nullptr && step.event->kind == summit::EventKind::data_loss;
+    };
+    std::stable_sort(steps.begin(), steps.end(), [&](const Step& a, const Step& b) {
+        return a.time != b.time ? a.time < b.time : !is_loss(a) && is_loss(b);
+    });
 
     for (const auto& step : steps) {
         if (step.event != nullptr) {
             const auto& event = *step.event;
-            const bool is_value = event.kind == summit::EventKind::device_edit ||
-                                  event.kind == summit::EventKind::local_edit;
-            if (!is_value || event.slot != slot || !event.param || !event.value) continue;
+            if (event.kind == summit::EventKind::data_loss) {
+                preview.input_lost(event.time);
+                continue;
+            }
+            // Only values that became the visible state; a send overtaken by a newer
+            // device edit is reported but not shown.
+            if (!event.applied || event.slot != slot || !event.param || !event.value) continue;
             if (*event.param == summit::ParamId::filter_frequency) {
                 preview.observe_base(event.time, *event.value);
             } else if (*event.param == summit::ParamId::lfo1_phase) {
