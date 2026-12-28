@@ -40,6 +40,7 @@ zenith_warnings(zenith_patch)
 
 # Glue above the session: the one-way feed to the preview and the session script runner.
 add_library(zenith_app STATIC
+    src/app/HostParams.cpp
     src/app/PreviewFeed.cpp
     src/app/SessionScript.cpp)
 target_link_libraries(zenith_app PUBLIC zenith_summit zenith_modulation)
@@ -90,6 +91,13 @@ foreach(library_target zenith_summit zenith_patch zenith_app)
         endif()
     endforeach()
 endforeach()
+
+# The plug-in needs JUCE, which is large and under AGPLv3. It is off by default so the
+# libraries, tools and tests build without it; the preset vs2022-x64-plugin turns it on.
+option(ZENITH_BUILD_PLUGIN "Build the JUCE plug-in (fetches JUCE)" OFF)
+if(ZENITH_BUILD_PLUGIN)
+    add_subdirectory(plugin)
+endif()
 
 include(CTest)
 if(BUILD_TESTING)

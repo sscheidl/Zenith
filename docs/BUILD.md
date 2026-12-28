@@ -100,6 +100,7 @@ ever links anything else: the preview has no device write path by construction.
 | `SessionTests` | Channels and parts, limits, incomplete sequences, echo, failures |
 | `SessionStressTests` | The session with handlers on several threads, an editor sending and a reader polling; five runs of 20,000 rounds |
 | `SessionScriptTests` | Script steps for `zenith_session`: what is accepted, what is sent, what is reported |
+| `HostParamTests` | The host parameter list and its pinned VST3 ParamIDs |
 | `PatchFileTests` | File shapes and byte-preserving round trips on synthetic data |
 | `ModulationTests` | LFO model, fixtures, repeatable output |
 | `PreviewIntegrationTests` | Fake MIDI stream to snapshot, with nothing transmitted |
