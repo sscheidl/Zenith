@@ -7,11 +7,13 @@
 //   wait=<milliseconds>          pause, at most 60000
 //   note=<text>                  a line in the log, nothing sent
 //   <hex bytes, comma separated> one message, e.g. b0,4f,40
+//   read=single                  ask for the Single edit buffer (SysEx command 40)
 //
 // Guard rail: only control changes (Bn) and note on/off (9n, 8n) with two data bytes
-// below 80 are accepted. Program changes, SysEx and everything else are refused before
-// any port is opened, so the tool can alter the edit buffer and nothing stored. Notes
-// still sounding when the script ends are released.
+// below 80 are accepted, plus the one fixed read request behind read=single. Program
+// changes, any other SysEx and everything else are refused before any port is opened, so
+// the tool can alter the edit buffer and nothing stored. Notes still sounding when the
+// script ends are released.
 #include <taureon/transports/winmm/WinmmTransport.hpp>
 
 #include <algorithm>
@@ -44,6 +46,11 @@ struct Captured {
     std::string text;
 };
 
+// Request for the Single edit buffer, Summit product bytes. Constant on purpose: no part
+// of a SysEx message can be given on the command line.
+const std::vector<std::uint8_t> read_single_request{0xf0, 0x00, 0x20, 0x29, 0x01, 0x11, 0x01, 0x33,
+                                                    0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0xf7};
+
 std::string hex(const std::vector<std::uint8_t>& bytes) {
     static const char digits[] = "0123456789abcdef";
     std::string text;
@@ -70,6 +77,10 @@ std::optional<Step> parse_step(const std::string& argument) {
         return step;
     }
     step.kind = Step::Kind::send;
+    if (argument == "read=single") {
+        step.bytes = read_single_request;
+        return step;
+    }
     std::size_t position = 0;
     while (position <= argument.size()) {
         const auto comma = argument.find(',', position);
@@ -92,7 +103,8 @@ std::optional<Step> parse_step(const std::string& argument) {
 
 int usage() {
     std::fputs("usage: zenith_probe --port <name> [--out <file>] [--label <text>] <step>...\n"
-               "  step: wait=<ms> | note=<text> | bN,cc,vv | 9N,key,vel | 8N,key,vel\n",
+               "  step: wait=<ms> | note=<text> | bN,cc,vv | 9N,key,vel | 8N,key,vel |\n"
+               "        read=single\n",
                stderr);
     return 2;
 }
@@ -200,7 +212,7 @@ int main(int argc, char** argv) {
         }
         for (const auto& item : batch) stamped(item.time, item.text);
     };
-    emit("# zenith_probe, control changes and notes only; port \"" + port + "\"" +
+    emit("# zenith_probe, control changes, notes and read=single only; port \"" + port + "\"" +
          (label.empty() ? "" : ", label: " + label));
     emit("# columns: milliseconds since open, direction, raw bytes (hex)");
 
