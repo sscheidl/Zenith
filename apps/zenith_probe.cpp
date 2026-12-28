@@ -13,8 +13,8 @@
 // Guard rail: only control changes (Bn) and note on/off (9n, 8n) with two data bytes
 // below 80 are accepted, plus the two fixed read requests behind read=. Program changes,
 // any other SysEx and everything else are refused before any port is opened, so the tool
-// can alter the edit buffer and nothing stored. Notes still sounding when the script ends
-// are released.
+// can alter the edit buffer and nothing stored. A sustain or sostenuto pedal the script
+// left on is switched off at the end, and notes still sounding are released.
 #include <taureon/transports/winmm/WinmmTransport.hpp>
 
 #include <algorithm>
@@ -225,6 +225,9 @@ int main(int argc, char** argv) {
 
     int failures = 0;
     std::vector<std::pair<std::uint8_t, std::uint8_t>> sounding; // channel, key
+    // Sustain (CC 64) and sostenuto (CC 66) the script switched on: channel, controller.
+    // A held pedal keeps notes sounding after their note-off, so it is released first.
+    std::vector<std::pair<std::uint8_t, std::uint8_t>> pedals;
     for (const auto& step : steps) {
         drain();
         if (step.kind == Step::Kind::note) {
@@ -253,8 +256,29 @@ int main(int argc, char** argv) {
                 // A release that was not sent leaves the note sounding: keep it listed so
                 // the end of the script tries again.
                 std::erase(sounding, key);
+            } else if (status == 0xb0 && (step.bytes[1] == 64 || step.bytes[1] == 66)) {
+                // On from 64 up, as MIDI defines it. A switch-on is listed even when the
+                // send failed, and a switch-off only clears it once it was sent.
+                if (step.bytes[2] >= 64) {
+                    if (std::find(pedals.begin(), pedals.end(), key) == pedals.end()) {
+                        pedals.push_back(key);
+                    }
+                } else if (sent) {
+                    std::erase(pedals, key);
+                }
             }
         }
+    }
+    for (const auto& [channel, controller] : pedals) {
+        midi::NativeMidiMessage message;
+        message.backend = transport.backend();
+        const std::vector<std::uint8_t> bytes{static_cast<std::uint8_t>(0xb0 | channel),
+                                              controller, 0};
+        message.data = midi::Midi1NativeMessage{bytes};
+        const auto sent = transport.send(message);
+        stamped(Clock::now(), std::string(sent ? "TX  " : "TX FAILED  ") + hex(bytes) +
+                                  "  (pedal released at end)");
+        if (!sent) ++failures;
     }
     for (const auto& [channel, key] : sounding) {
         midi::NativeMidiMessage message;
