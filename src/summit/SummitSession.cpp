@@ -21,12 +21,12 @@ Result<void> failure(const MidiErrorCode code, std::string message) {
     return Result<void>::failure(MidiError{code, std::move(message), {}, std::nullopt});
 }
 
+// Makes room for one more entry. Returns how many of the oldest were dropped.
 template <typename T>
-void push_bounded(std::vector<T>& queue, T item, const std::size_t limit) {
-    if (queue.size() >= limit) {
-        queue.erase(queue.begin(), queue.begin() + static_cast<std::ptrdiff_t>(limit / 2));
-    }
-    queue.push_back(std::move(item));
+std::size_t make_room(std::vector<T>& queue, const std::size_t limit) {
+    if (queue.size() < limit) return 0;
+    queue.erase(queue.begin(), queue.begin() + static_cast<std::ptrdiff_t>(limit / 2));
+    return limit / 2;
 }
 
 const char* describe(const StreamNoteKind kind) noexcept {
@@ -214,6 +214,13 @@ ParamState SummitSession::parameter(const Slot slot, const ParamId id) const {
     return values_[static_cast<std::size_t>(slot)][static_cast<std::size_t>(id)];
 }
 
+SessionBatch SummitSession::drain() {
+    const auto now = clock_();
+    std::scoped_lock lock(mutex_);
+    expire_echoes(now);
+    return {std::exchange(events_, {}), std::exchange(performance_, {}), values_};
+}
+
 std::vector<SessionEvent> SummitSession::drain_events() {
     const auto now = clock_();
     std::scoped_lock lock(mutex_);
@@ -257,7 +264,11 @@ void SummitSession::on_message(const taureon::midi::NativeMidiMessage& message) 
             // Notes on a channel no slot listens to do not drive this session's preview.
             if (!event.slot) return;
         }
-        push_bounded(performance_, event, max_queued_performance);
+        if (const auto dropped = make_room(performance_, max_queued_performance)) {
+            push_event(EventKind::queue_overflow, now, 0, {}, {}, {},
+                       std::to_string(dropped) + " queued notes or clock events dropped");
+        }
+        performance_.push_back(event);
     };
 
     switch (midi.kind) {
@@ -356,10 +367,14 @@ void SummitSession::push_event(const EventKind kind, const Nanos now, const std:
                                const std::optional<Slot> slot, const std::optional<ParamId> param,
                                const std::optional<std::uint16_t> value, std::string detail,
                                const bool applied) {
-    push_bounded(events_,
-                 SessionEvent{kind, next_sequence_++, now, channel, slot, param, value,
-                              std::move(detail), applied},
-                 max_queued_events);
+    // The report is queued behind the drop, so at least one stays whenever anything was
+    // lost since the last drain.
+    if (const auto dropped = make_room(events_, max_queued_events)) {
+        events_.push_back({EventKind::queue_overflow, next_sequence_++, now, 0, {}, {}, {},
+                           std::to_string(dropped) + " queued session events dropped", false});
+    }
+    events_.push_back({kind, next_sequence_++, now, channel, slot, param, value,
+                       std::move(detail), applied});
 }
 
 void SummitSession::note_events(const Nanos now, const std::vector<StreamNote>& notes) {
@@ -462,6 +477,7 @@ const char* to_string(const EventKind kind) noexcept {
     case EventKind::pending_dropped: return "pending-dropped";
     case EventKind::echo_expired: return "echo-expired";
     case EventKind::data_loss: return "data-loss";
+    case EventKind::queue_overflow: return "queue-overflow";
     }
     return "";
 }

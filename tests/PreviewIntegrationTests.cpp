@@ -36,8 +36,7 @@ void test_fake_midi_stream_drives_the_preview_without_writes() {
     modulation::LfoPreview preview(route());
 
     const auto pump = [&] {
-        app::feed_preview(preview, summit::Slot::part_a, session.drain_events(),
-                          session.drain_performance());
+        app::feed_preview(preview, summit::Slot::part_a, session.drain());
     };
 
     // Before any input the preview has nothing to show.
@@ -94,8 +93,7 @@ void test_editor_edit_is_the_shown_base_but_not_a_device_reading() {
     CHECK(session.set_parameter(summit::ParamId::filter_frequency, 40));
     const auto sent_by_editor = transport.sent().size();
     CHECK(sent_by_editor == 2);
-    app::feed_preview(preview, summit::Slot::single, session.drain_events(),
-                      session.drain_performance());
+    app::feed_preview(preview, summit::Slot::single, session.drain());
     const auto snapshot = preview.snapshot(1ms);
     CHECK(snapshot.observed.value == 40);
     CHECK(snapshot.observed.provenance == modulation::Provenance::last_midi_value);
@@ -116,8 +114,7 @@ void test_superseded_send_does_not_reach_the_preview() {
         summit::SummitSession session(transport, config, [&] { return now; });
         modulation::LfoPreview preview(route());
         const auto pump = [&] {
-            app::feed_preview(preview, summit::Slot::single, session.drain_events(),
-                              session.drain_performance());
+            app::feed_preview(preview, summit::Slot::single, session.drain());
         };
 
         bool delivered = false;
@@ -152,8 +149,7 @@ void test_input_loss_invalidates_the_phase() {
         lfo_route.cycles_per_beat = 1.0;
         modulation::LfoPreview preview(lfo_route);
         const auto pump = [&] {
-            app::feed_preview(preview, summit::Slot::single, session.drain_events(),
-                              session.drain_performance());
+            app::feed_preview(preview, summit::Slot::single, session.drain());
         };
 
         transport.receive_all({{0xb0, 29, 64}, {0xb0, 61, 0}});
@@ -189,6 +185,48 @@ void test_input_loss_invalidates_the_phase() {
     }
 }
 
+// A consumer that falls behind loses queued changes, but must not keep an estimate
+// built on the old phase setting.
+void test_queue_overflow_resynchronizes_the_preview() {
+    for (const bool flood_notes : {false, true}) {
+        FakeTransport transport;
+        static_cast<void>(transport.open({}));
+        summit::Nanos now{0ms};
+        summit::SessionConfig config;
+        config.channels = {0, 1, 2};
+        summit::SummitSession session(transport, config, [&] { return now; });
+        modulation::LfoPreview preview(route());
+        const auto pump = [&] {
+            app::feed_preview(preview, summit::Slot::single, session.drain());
+        };
+
+        transport.receive_all({{0xb0, 29, 64}, {0xb0, 61, 0}});
+        transport.receive_all({{0xb0, 99, 0}, {0xb0, 98, 70}, {0xb0, 6, 1}});
+        transport.receive({0x90, 60, 100});
+        pump();
+        CHECK(preview.snapshot(now).lfo.current);
+
+        now = 10ms;
+        transport.receive_all({{0xb0, 29, 50}, {0xb0, 61, 0}});
+        transport.receive_all({{0xb0, 99, 0}, {0xb0, 98, 70}, {0xb0, 6, 31}});
+        for (int index = 0; index < 9000; ++index) {
+            if (flood_notes) transport.receive({0x80, 60, 0});
+            else transport.receive({0xb0, 3, 1}); // not mapped
+        }
+        pump();
+        auto snapshot = preview.snapshot(now);
+        CHECK(snapshot.observed.value == 100);
+        CHECK(!snapshot.lfo.current);
+
+        // The next key press starts at the new setting, 90 degrees.
+        now = 20ms;
+        transport.receive({0x90, 60, 100});
+        pump();
+        snapshot = preview.snapshot(now);
+        CHECK(near(snapshot.lfo.phase_cycles, 0.25));
+    }
+}
+
 } // namespace
 
 int main() {
@@ -196,5 +234,6 @@ int main() {
     test_editor_edit_is_the_shown_base_but_not_a_device_reading();
     test_superseded_send_does_not_reach_the_preview();
     test_input_loss_invalidates_the_phase();
+    test_queue_overflow_resynchronizes_the_preview();
     return zenith::test::finish("PreviewIntegrationTests");
 }

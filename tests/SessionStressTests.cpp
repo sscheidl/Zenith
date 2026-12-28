@@ -82,6 +82,7 @@ void run_once() {
                     break;
                 case EventKind::echo:
                 case EventKind::local_edit:
+                case EventKind::queue_overflow: // this reader may fall behind
                     break;
                 default:
                     // No sequence may be torn, misrouted, out of range or expired.
@@ -132,13 +133,55 @@ void run_once() {
     CHECK(transport.sent().size() == static_cast<std::size_t>(rounds));
     for (const auto& event : session.drain_events()) {
         CHECK(event.kind == EventKind::device_edit || event.kind == EventKind::echo ||
-              event.kind == EventKind::local_edit);
+              event.kind == EventKind::local_edit || event.kind == EventKind::queue_overflow);
     }
+}
+
+// Every note follows its own phase change. A drain must never return the note while
+// the change that came before it is still queued.
+void drain_keeps_notes_behind_their_changes() {
+    FakeTransport transport;
+    static_cast<void>(transport.open({}));
+    SessionConfig config;
+    config.channels = {0, 1, 2};
+    SummitSession session(transport, config, [] {
+        return std::chrono::duration_cast<Nanos>(
+            std::chrono::steady_clock::now().time_since_epoch());
+    });
+    constexpr int pairs = 20000;
+    std::atomic<bool> done{false};
+    std::thread device([&] {
+        for (int index = 0; index < pairs; ++index) {
+            transport.receive({0xb0, 99, 0});
+            transport.receive({0xb0, 98, 70});
+            transport.receive({0xb0, 6, static_cast<std::uint8_t>(index % 121)});
+            transport.receive({0x90, 60, 100});
+        }
+        done.store(true);
+    });
+    long long changes = 0;
+    long long notes = 0;
+    int overtaken = 0;
+    bool overflow = false;
+    for (bool last = false; !last;) {
+        last = done.load();
+        const auto batch = session.drain();
+        for (const auto& event : batch.events) {
+            if (event.kind == EventKind::device_edit) ++changes;
+            if (event.kind == EventKind::queue_overflow) overflow = true;
+        }
+        notes += static_cast<long long>(batch.performance.size());
+        if (!overflow && notes > changes) ++overtaken;
+    }
+    device.join();
+    CHECK(overtaken == 0);
+    if (!overflow) CHECK(changes == pairs && notes == pairs);
 }
 
 } // namespace
 
 int main() {
+    drain_keeps_notes_behind_their_changes();
     for (int repeat = 0; repeat < 5; ++repeat) run_once();
     return zenith::test::finish("SessionStressTests");
 }
