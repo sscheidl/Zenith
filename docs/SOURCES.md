@@ -1,0 +1,73 @@
+# Sources and open assumptions
+
+Every address, value range and channel rule used in milestone 1 is listed here as
+either **sourced** or an **open assumption**. Open assumptions carry an identifier that
+also appears in the code and in the tests that depend on it. None of them is derived
+from the vendor demo or from preset names. All of them are **NOT MEASURED** on a Summit.
+
+Sources, read 2026-12-28:
+
+- **[N-APP]** Novation, *Summit appendix*: "MIDI parameters list", "MIDI operation in
+  single and multi patch modes", "Patch import via SysEx".
+  <https://userguides.novationmusic.com/hc/en-gb/articles/25003993283986-Summit-appendix>
+- **[N-DET]** Novation, *Summit in detail*: LFO menus, MIDI pages of the Settings menu.
+  <https://userguides.novationmusic.com/hc/en-gb/articles/25003971047186-Summit-in-detail>
+- **[MIDI]** MIDI 1.0 Detailed Specification: controller numbers 6, 38, 98–101 and the
+  14-bit controller pairing (controller *n* and *n* + 32).
+- **[FILES]** Offline measurement of the owner's backup files, 2026-12-28, recorded in
+  `zenith-transfer-evidence.md` of the L2A case and repeated by `LocalBackupTests`.
+
+## Sourced
+
+| Fact | Value | Source |
+| --- | --- | --- |
+| Filter Resonance | CC 79, range 0–127 | [N-APP] parameter list |
+| Filter Frequency | "CC pair" 29, 61, range 0–255 | [N-APP] parameter list |
+| LFO 1 Phase | NRPN 0:70, range 0–120 | [N-APP] parameter list |
+| LFO Phase settings | "Free; 0deg to 357deg (in 3deg increments)"; with any setting but Free the LFO restarts at that point on each key press | [N-DET] LFO 1 and LFO 2 menus |
+| Single patch channel | Data is sent and received on the Global channel only; the Part channels carry nothing | [N-APP] channel table |
+| Multi patch, transmit | Each Part is transmitted on its own channel; nothing on the Global channel | [N-APP] channel table, [N-DET] PartA Chan |
+| Multi patch, receive | Each Part accepts data on its assigned channel | [N-APP] channel table |
+| Channel settings | `PartA Chan`, `PartB Chan`, `Globl Chan`, each 1–16 | [N-DET] MIDI pages |
+| Panel moves are transmitted | Controls send MIDI when `Local` is On and `CC/NRPN` is Transmit or Rec+Tran | [N-DET] Local Control |
+| Bank import destination | A bank keeps a reference to its original memory location and is loaded back there | [N-APP] Patch import via SysEx |
+| NRPN transport | CC 99 and CC 98 select, CC 6 and CC 38 enter data; 127/127 deselects; an RPN selection takes over data entry | [MIDI] |
+| Summit SysEx prefix | `F0 00 20 29 01 11 01 33`, shared by Single and Multi frames | engine profile `novation-summit.profile.json`, [FILES] |
+| Measured file shapes | 1 × 527 bytes (Single patch), 128 × 527 (Single bank), 128 × 1,039 (Multi bank) | [FILES] |
+| Peak prefix | `F0 00 20 29 01 10 00 7E` in the Peak reference bank, 128 × 527 bytes | [FILES] |
+
+Zenith does not hard-code channel numbers. The session takes all three channels as
+explicit configuration.
+
+## Open assumptions
+
+| ID | Assumption | Why it is open | Where it lives | How to close it |
+| --- | --- | --- | --- | --- |
+| A1 | A "CC pair" is a MIDI 14-bit controller holding a left-aligned 8-bit value: the first controller carries the upper seven bits, the second carries the lowest bit as 0 or 64. The first controller is sent first. | [N-APP] gives the two numbers and the range, not the split or the order. 61 = 29 + 32 matches the [MIDI] pairing. | `split_pair`, `join_pair` in `Parameters.hpp`; a second byte other than 0 or 64 is reported and never decoded | Record a slow panel sweep of Filter Frequency from a stock Summit |
+| A2 | An NRPN edit is CC 99 (0), CC 98 (70), then the value in CC 6. CC 38 is not sent and is ignored when received. "0:70" means MSB 0, LSB 70. | [N-APP] lists the address only. | `encode_edit`, `ControlStream` | Record a panel edit of LFO 1 Phase |
+| A3 | LFO 1 Phase raw 0 is Free and raw *n* is (*n* − 1) × 3 degrees. | [N-DET] gives 121 settings and [N-APP] the range 0–120; the order of the mapping is not stated. | `start_phase_cycles` | Compare the display with the received value at Free, 0° and 357° |
+| A4 | An edit Zenith sent may come back within 250 ms and is then an echo. An echo never replaces a genuine device edit that arrived in between. | Whether a stock Summit or its MIDI route returns received control data, and in which order relative to panel moves, is unknown. | `SessionConfig::echo_window`, `SummitSession::apply_incoming` | Editor → panel and panel → editor on one connection, milestone 2 |
+| A5 | Every observed key press restarts the model LFO at the set phase. | [N-DET] describes the restart; per-voice LFO state, legato and Mono trigger rules are not modelled. | `LfoPreview::note_on` | Milestone 3 retrigger tests |
+| A6 | The preview's waveform shapes, polarity, rate in Hz and depth in destination units are fixture inputs. | No source maps Summit LFO rate, depth or waveform to these units. | `LfoRoute` | Milestone 3 waveform and rate tests |
+
+## Explicitly not established
+
+- **Patch type and destination from the header.** The eight prefix bytes are the same
+  for the Single patch, Single bank and Multi bank files. `classify_header` therefore
+  answers only "Summit or not". Bytes 8 and 13 were *observed* ([FILES]: byte 8 is
+  `00`, `01`, `03` in the three shapes; byte 13 runs 0–127 through each bank, in the
+  Peak bank too). Their meaning is undocumented. Zenith uses byte 8 only as an extra
+  consistency requirement for a measured shape and never reads a bank, slot or patch
+  type from either byte. `Destination` has the single value `not_established`.
+- **Other Summit file shapes.** A lone 1,039-byte frame, other frame counts or lengths,
+  mixed files and settings or "All" dumps are reported as `summit_unverified`. They
+  still import and export byte for byte.
+- **Global-channel data in a Multi patch.** [N-APP] makes reception depend on Layer,
+  Split or Dual mode and on Multipart Control. The session ignores and reports such
+  input, and sends only on Part channels.
+- **Both Parts on one channel.** Input is reported as ambiguous and not applied, and
+  sends are refused.
+- **Mode, patch and channel detection from the device.** Not implemented; the session
+  is told.
+- **Device telemetry of modulation.** No stock-firmware path is known. The provenance
+  value `hardware` exists and is never produced.
