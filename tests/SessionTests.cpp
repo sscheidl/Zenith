@@ -420,6 +420,65 @@ void test_mode_change_forgets_the_old_patch() {
     CHECK(!session.parameter(Slot::part_a, ParamId::filter_frequency).value);
 }
 
+void test_mode_change_during_send_stays_empty() {
+    Rig rig(Mode::single);
+    auto& session = *rig.session;
+
+    // The mode changes while the edit is inside send(): the value belongs to the old
+    // patch and must not reappear in the state the change just cleared.
+    rig.transport.set_during_send([&] { session.set_mode(Mode::multi); });
+    CHECK(session.set_parameter(ParamId::filter_resonance, 10));
+    rig.transport.set_during_send({});
+    auto state = session.parameter(Slot::single, ParamId::filter_resonance);
+    CHECK(!state.value && state.origin == Origin::none && !state.echo_confirmed);
+    CHECK((kinds(session.drain_events()) ==
+           std::vector<EventKind>{EventKind::pending_dropped, EventKind::local_edit}));
+    CHECK(session.pending_echo_count() == 0);
+
+    // Going there and back within one send is still another patch.
+    rig.transport.set_during_send([&] {
+        session.set_mode(Mode::single);
+        session.set_mode(Mode::multi);
+    });
+    CHECK(session.set_parameter(ParamId::filter_resonance, 11, Origin::editor, Part::a));
+    rig.transport.set_during_send({});
+    CHECK(!session.parameter(Slot::part_a, ParamId::filter_resonance).value);
+
+    // The next edit in the new mode is recorded as usual.
+    CHECK(session.set_parameter(ParamId::filter_resonance, 12, Origin::editor, Part::a));
+    state = session.parameter(Slot::part_a, ParamId::filter_resonance);
+    CHECK(state.value == 12 && state.origin == Origin::editor);
+}
+
+void test_channel_change_during_send_is_not_an_echo() {
+    Rig rig(Mode::single);
+    auto& session = *rig.session;
+    auto moved = channels;
+    moved.global = 9;
+
+    // A channel change discards the expected echo. That is no confirmation: the value
+    // stays visible for the same patch, but unconfirmed.
+    rig.transport.set_during_send([&] { CHECK(session.set_channels(moved)); });
+    CHECK(session.set_parameter(ParamId::filter_resonance, 10));
+    rig.transport.set_during_send({});
+    const auto state = session.parameter(Slot::single, ParamId::filter_resonance);
+    CHECK(state.value == 10 && state.origin == Origin::editor && !state.echo_confirmed);
+}
+
+void test_echo_expiry_during_send_is_not_an_echo() {
+    Rig rig(Mode::single);
+    auto& session = *rig.session;
+    // A send slower than the echo window: the expectation expires, nothing came back.
+    rig.transport.set_during_send([&] {
+        rig.now += 10s;
+        CHECK(count(session.drain_events(), EventKind::echo_expired) == 1);
+    });
+    CHECK(session.set_parameter(ParamId::filter_resonance, 10));
+    rig.transport.set_during_send({});
+    const auto state = session.parameter(Slot::single, ParamId::filter_resonance);
+    CHECK(state.value == 10 && state.origin == Origin::editor && !state.echo_confirmed);
+}
+
 void test_performance_events() {
     Rig rig(Mode::multi);
     auto& session = *rig.session;
@@ -471,6 +530,9 @@ int main() {
     test_device_edit_during_send_stays_visible();
     test_send_failure_is_not_an_edit();
     test_mode_change_forgets_the_old_patch();
+    test_mode_change_during_send_stays_empty();
+    test_channel_change_during_send_is_not_an_echo();
+    test_echo_expiry_during_send_is_not_an_echo();
     test_performance_events();
     test_handlers_are_released();
     return zenith::test::finish("SessionTests");

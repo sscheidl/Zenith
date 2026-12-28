@@ -185,6 +185,11 @@ private:
     std::vector<PerformanceEvent> performance_;
     std::uint64_t next_sequence_{1};
     std::uint64_t next_token_{1};
+    // Counted up so that a send in progress notices a mode change made while it ran.
+    std::uint64_t mode_changes_{};
+    // The send in progress (send_mutex_ allows one) and whether its echo came back.
+    std::uint64_t sending_token_{};
+    bool sending_echoed_{};
 };
 
 [[nodiscard]] const char* to_string(Mode mode) noexcept;

@@ -95,6 +95,7 @@ void SummitSession::set_mode(const Mode mode) {
     config_.mode = mode;
     // Another mode means another patch: nothing observed so far describes it.
     values_ = {};
+    ++mode_changes_;
     drop_volatile(now, "mode change");
 }
 
@@ -138,6 +139,7 @@ taureon::midi::Result<void> SummitSession::set_parameter(const ParamId id,
     std::uint8_t channel{};
     std::uint64_t token{};
     std::uint64_t first_sequence{};
+    std::uint64_t mode_changes{};
     {
         std::scoped_lock lock(mutex_);
         expire_echoes(now);
@@ -159,6 +161,9 @@ taureon::midi::Result<void> SummitSession::set_parameter(const ParamId id,
         }
         token = next_token_++;
         first_sequence = next_sequence_;
+        mode_changes = mode_changes_;
+        sending_token_ = token;
+        sending_echoed_ = false;
         // Registered before the first byte leaves: a loopback transport delivers the
         // echo from inside send().
         expected_.push_back({slot, id, value, now + config_.echo_window, token});
@@ -182,9 +187,13 @@ taureon::midi::Result<void> SummitSession::set_parameter(const ParamId id,
     }
 
     std::scoped_lock lock(mutex_);
-    const bool echoed_during_send = std::none_of(
-        expected_.begin(), expected_.end(),
-        [&](const ExpectedEcho& item) { return item.token == token; });
+    // The mode changed while send() was running: the value went to the previous patch
+    // and does not describe the state that change cleared. The send is still reported.
+    if (mode_changes_ != mode_changes) {
+        push_event(EventKind::local_edit, now, channel, slot, id, value,
+                   std::string(to_string(origin)) + "; the mode changed during the send");
+        return Result<void>::success();
+    }
     const auto sequence = next_sequence_;
     auto& current = state(slot, id);
     // A handler may deliver a genuine device edit while send() is running, from another
@@ -196,7 +205,7 @@ taureon::midi::Result<void> SummitSession::set_parameter(const ParamId id,
         return Result<void>::success();
     }
     push_event(EventKind::local_edit, now, channel, slot, id, value, to_string(origin));
-    current = {value, origin, sequence, now, echoed_during_send};
+    current = {value, origin, sequence, now, sending_echoed_};
     return Result<void>::success();
 }
 
@@ -324,6 +333,7 @@ void SummitSession::apply_incoming(const Nanos now, const Slot slot, const Contr
         // Echoes return in send order, so older expectations for the same parameter
         // can no longer be answered.
         const auto token = match->token;
+        if (token == sending_token_) sending_echoed_ = true;
         std::erase_if(expected_, [&](const ExpectedEcho& item) {
             return item.slot == slot && item.param == value.param && item.token <= token;
         });
