@@ -79,8 +79,11 @@ void LfoPreview::note_on(const Nanos time) {
 }
 
 void LfoPreview::clock_tick(const Nanos time) {
-    if (last_tick_ && time - *last_tick_ > route_.clock_timeout) {
-        // A gap is a discontinuity: do not carry the phase across it.
+    // A gap is a discontinuity for a clock-driven phase: do not carry it across. A
+    // free-rate phase runs on the monotonic timebase and is unaffected, and a phase
+    // anchored after the last tick (a start or key press during the gap) is still fresh.
+    if (route_.authority == TimeAuthority::midi_clock && last_tick_ &&
+        time - *last_tick_ > route_.clock_timeout && anchor_time_ <= *last_tick_) {
         anchor_phase_.reset();
     }
     last_tick_ = time;

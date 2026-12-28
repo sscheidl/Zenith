@@ -337,6 +337,41 @@ void test_genuine_edit_during_echo_stays_visible() {
     CHECK(session.pending_echo_count() == 1); // only Part B's
 }
 
+void test_device_edit_during_send_stays_visible() {
+    Rig rig(Mode::single);
+    auto& session = *rig.session;
+
+    // The panel moves resonance to 50 while the editor's send of 10 is still inside
+    // send(). The device edit is the newer one.
+    rig.transport.set_during_send([&] { rig.transport.receive({0xb0, 79, 50}); });
+    CHECK(session.set_parameter(ParamId::filter_resonance, 10));
+    rig.transport.set_during_send({});
+    auto state = session.parameter(Slot::single, ParamId::filter_resonance);
+    CHECK(state.value == 50 && state.origin == Origin::device && !state.echo_confirmed);
+    CHECK((kinds(session.drain_events()) ==
+           std::vector<EventKind>{EventKind::device_edit, EventKind::local_edit}));
+    CHECK((rig.transport.sent() == std::vector<Bytes>{{0xb0, 79, 10}}));
+
+    // The send's own echo is still expected and still does not replace the edit.
+    CHECK(session.pending_echo_count() == 1);
+    rig.transport.receive({0xb0, 79, 10});
+    state = session.parameter(Slot::single, ParamId::filter_resonance);
+    CHECK(state.value == 50 && state.origin == Origin::device);
+    CHECK(session.pending_echo_count() == 0);
+
+    // A device edit from before the send does not block the next editor edit, and an
+    // edit of another parameter during the send does not either.
+    static_cast<void>(session.drain_events());
+    rig.transport.set_during_send([&] { rig.transport.receive({0xb0, 79, 77}); });
+    CHECK(session.set_parameter(ParamId::lfo1_phase, 61));
+    rig.transport.set_during_send({});
+    state = session.parameter(Slot::single, ParamId::lfo1_phase);
+    CHECK(state.value == 61 && state.origin == Origin::editor);
+    CHECK(session.set_parameter(ParamId::filter_resonance, 20));
+    state = session.parameter(Slot::single, ParamId::filter_resonance);
+    CHECK(state.value == 20 && state.origin == Origin::editor);
+}
+
 void test_send_failure_is_not_an_edit() {
     Rig rig(Mode::single);
     auto& session = *rig.session;
@@ -433,6 +468,7 @@ int main() {
     test_immediate_echo_is_not_a_device_edit();
     test_delayed_echo_and_expiry();
     test_genuine_edit_during_echo_stays_visible();
+    test_device_edit_during_send_stays_visible();
     test_send_failure_is_not_an_edit();
     test_mode_change_forgets_the_old_patch();
     test_performance_events();

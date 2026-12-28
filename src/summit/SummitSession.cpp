@@ -137,6 +137,7 @@ taureon::midi::Result<void> SummitSession::set_parameter(const ParamId id,
     Slot slot{};
     std::uint8_t channel{};
     std::uint64_t token{};
+    std::uint64_t first_sequence{};
     {
         std::scoped_lock lock(mutex_);
         expire_echoes(now);
@@ -157,6 +158,7 @@ taureon::midi::Result<void> SummitSession::set_parameter(const ParamId id,
             channel = target == Part::a ? config_.channels.part_a : config_.channels.part_b;
         }
         token = next_token_++;
+        first_sequence = next_sequence_;
         // Registered before the first byte leaves: a loopback transport delivers the
         // echo from inside send().
         expected_.push_back({slot, id, value, now + config_.echo_window, token});
@@ -184,8 +186,17 @@ taureon::midi::Result<void> SummitSession::set_parameter(const ParamId id,
         expected_.begin(), expected_.end(),
         [&](const ExpectedEcho& item) { return item.token == token; });
     const auto sequence = next_sequence_;
+    auto& current = state(slot, id);
+    // A handler may deliver a genuine device edit while send() is running, from another
+    // thread or from inside send(). That edit is newer than the value just sent and
+    // stays visible; the send is still reported.
+    if (current.origin == Origin::device && current.sequence >= first_sequence) {
+        push_event(EventKind::local_edit, now, channel, slot, id, value,
+                   std::string(to_string(origin)) + "; a device edit arrived during the send");
+        return Result<void>::success();
+    }
     push_event(EventKind::local_edit, now, channel, slot, id, value, to_string(origin));
-    state(slot, id) = {value, origin, sequence, now, echoed_during_send};
+    current = {value, origin, sequence, now, echoed_during_send};
     return Result<void>::success();
 }
 

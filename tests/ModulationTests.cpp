@@ -154,6 +154,58 @@ void test_clock_fixture_values() {
     CHECK(near(s[7].lfo.phase_cycles, 0.0) && near(s[7].estimated_value, 100));
 }
 
+void test_clock_gaps() {
+    // A free-rate phase runs on the monotonic timebase: MIDI clock ticks, with or
+    // without a gap between them, do not touch it.
+    LfoRoute free_route;
+    free_route.authority = TimeAuthority::free_rate;
+    free_route.rate_hz = 2.0;
+    free_route.depth = 10.0;
+    free_route.clock_timeout = 100ms;
+    LfoPreview free_running(free_route);
+    free_running.set_phase_setting(0ms, 1);
+    free_running.note_on(0ms);
+    free_running.clock_tick(10ms);
+    free_running.clock_tick(900ms); // gap far beyond the timeout
+    CHECK(near(free_running.snapshot(1000ms).lfo.phase_cycles, 0.0)); // two full cycles
+    CHECK(near(free_running.snapshot(1125ms).lfo.phase_cycles, 0.25));
+
+    LfoRoute clock_route;
+    clock_route.authority = TimeAuthority::midi_clock;
+    clock_route.cycles_per_beat = 1.0;
+    clock_route.depth = 10.0;
+    clock_route.clock_timeout = 100ms;
+
+    // A start during the gap is a fresh anchor: the first resumed tick advances it.
+    LfoPreview restarted(clock_route);
+    restarted.set_phase_setting(0ms, 1);
+    restarted.transport_start(0ms);
+    restarted.clock_tick(0ms);
+    restarted.transport_start(990ms);
+    restarted.clock_tick(1000ms);
+    CHECK(near(restarted.snapshot(1005ms).lfo.phase_cycles, 1.0 / 24.0));
+
+    // So is a key press during the gap.
+    LfoPreview retriggered(clock_route);
+    retriggered.set_phase_setting(0ms, 31); // 90 degrees
+    retriggered.transport_start(0ms);
+    retriggered.clock_tick(0ms);
+    retriggered.note_on(990ms);
+    retriggered.clock_tick(1000ms);
+    CHECK(near(retriggered.snapshot(1005ms).lfo.phase_cycles, 0.25 + 1.0 / 24.0));
+
+    // An anchor from before the gap is still dropped, and later ticks do not revive it.
+    LfoPreview stale(clock_route);
+    stale.set_phase_setting(0ms, 1);
+    stale.transport_start(0ms);
+    stale.clock_tick(10ms);
+    stale.clock_tick(1000ms);
+    stale.clock_tick(1020ms);
+    const auto snapshot = stale.snapshot(1025ms);
+    CHECK(!snapshot.lfo.current);
+    CHECK(snapshot.lfo.limit == "no retrigger observed since the last change or gap");
+}
+
 void test_repeatable_output() {
     for (const auto& fixture : {reference_note_fixture(), reference_clock_fixture()}) {
         const auto first = run_fixture(fixture);
@@ -218,6 +270,7 @@ int main() {
     test_note_fixture_values();
     test_reset_forgets_everything();
     test_clock_fixture_values();
+    test_clock_gaps();
     test_repeatable_output();
     test_rendering_keeps_observed_and_estimated_apart();
     test_direct_use_never_reports_hardware();

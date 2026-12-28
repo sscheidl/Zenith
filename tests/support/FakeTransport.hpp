@@ -51,6 +51,7 @@ public:
     }
     taureon::midi::Result<void> send(const taureon::midi::NativeMidiMessage& message) override {
         taureon::midi::MidiMessageHandler handler;
+        std::function<void()> during_send;
         {
             std::scoped_lock lock(mutex_);
             if (!open_) {
@@ -66,8 +67,10 @@ public:
             const auto* midi1 = std::get_if<taureon::midi::Midi1NativeMessage>(&message.data);
             sent_.push_back(midi1 != nullptr ? midi1->bytes : Bytes{});
             if (loopback_) handler = message_handler_;
+            during_send = during_send_;
         }
         if (handler) handler(message);
+        if (during_send) during_send();
         return taureon::midi::Result<void>::success();
     }
     void set_message_handler(taureon::midi::MidiMessageHandler handler) override {
@@ -84,6 +87,11 @@ public:
     void set_loopback(const bool enabled) {
         std::scoped_lock lock(mutex_);
         loopback_ = enabled;
+    }
+    // Runs inside every send(), after the message is recorded and before send() returns.
+    void set_during_send(std::function<void()> action) {
+        std::scoped_lock lock(mutex_);
+        during_send_ = std::move(action);
     }
     // The n-th send attempt from now (0 = the next one) fails.
     void fail_send_at(const std::uint64_t attempt) {
@@ -141,6 +149,7 @@ private:
     mutable std::mutex mutex_;
     bool open_{};
     bool loopback_{};
+    std::function<void()> during_send_;
     std::optional<std::uint64_t> fail_at_;
     std::uint64_t send_attempts_{};
     std::uint64_t next_sequence_{};
