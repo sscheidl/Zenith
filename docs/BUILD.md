@@ -76,6 +76,20 @@ $env:ZENITH_SUMMIT_BACKUP_DIR = '<path to the Summit backup>\Presets'
 ctest --preset release -R LocalBackupTests -V
 ```
 
+Plug-in spike, optional. The first configure fetches JUCE 9.0.7 (used under AGPLv3,
+see [framework-decision.md](framework-decision.md)) and refuses any other commit. It
+needs about 1.7 GB in `build/vs2022-x64-plugin`. Build the two configurations one after
+the other; started at the same time they collide in the shared folder:
+
+```powershell
+cmake --preset vs2022-x64-plugin
+cmake --build --preset plugin-release
+cmake --build --preset plugin-debug
+```
+
+The result is `build/vs2022-x64-plugin/plugin/ZenithSpike_artefacts/<config>/VST3/Zenith Spike.vst3`
+and a standalone program beside it. The presets above this block never fetch JUCE.
+
 Everything generated lands in `build/`, which is ignored by git and can be deleted.
 
 ## Layout
@@ -85,8 +99,9 @@ Everything generated lands in `build/`, which is ignored by git and can be delet
 | `zenith_modulation` | nothing | LFO model, snapshots, HTML rendering |
 | `zenith_summit` | engine Core | Parameter map, CC pair and NRPN assembly, session |
 | `zenith_patch` | engine Core | `.syx` classification on the engine's framing and file handling |
-| `zenith_app` | `zenith_summit`, `zenith_modulation` | One-way feed from session observations to the preview |
+| `zenith_app` | `zenith_summit`, `zenith_modulation` | One-way feed from session observations to the preview; session script runner |
 | `zenith_preview` | `zenith_modulation` | Shows the reference fixtures |
+| `zenith_session` | `zenith_app`, engine WinMM | Runs a session script on a physical port; sends only through the session |
 
 `CMakeLists.txt` fails the configure step if `zenith_modulation` or `zenith_preview`
 ever links anything else: the preview has no device write path by construction.
@@ -98,6 +113,8 @@ ever links anything else: the preview has no device write path by construction.
 | `ControlStreamTests` | Parameter map, CC pair and NRPN encoding and assembly |
 | `SessionTests` | Channels and parts, limits, incomplete sequences, echo, failures |
 | `SessionStressTests` | The session with handlers on several threads, an editor sending and a reader polling; five runs of 20,000 rounds |
+| `SessionScriptTests` | Script steps for `zenith_session`: what is accepted, what is sent, what is reported |
+| `HostParamTests` | The host parameter list and its pinned VST3 ParamIDs |
 | `PatchFileTests` | File shapes and byte-preserving round trips on synthetic data |
 | `ModulationTests` | LFO model, fixtures, repeatable output |
 | `PreviewIntegrationTests` | Fake MIDI stream to snapshot, with nothing transmitted |

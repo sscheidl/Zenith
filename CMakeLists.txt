@@ -38,15 +38,36 @@ target_include_directories(zenith_patch PUBLIC include)
 target_link_libraries(zenith_patch PUBLIC TaureonMidiEngine::MidiEngine)
 zenith_warnings(zenith_patch)
 
-# One-way glue from session observations to the preview.
+# Glue above the session: the one-way feed to the preview and the session script runner.
 add_library(zenith_app STATIC
-    src/app/PreviewFeed.cpp)
+    src/app/HostParams.cpp
+    src/app/PreviewFeed.cpp
+    src/app/SessionScript.cpp)
 target_link_libraries(zenith_app PUBLIC zenith_summit zenith_modulation)
 zenith_warnings(zenith_app)
 
 add_executable(zenith_preview apps/zenith_preview.cpp)
 target_link_libraries(zenith_preview PRIVATE zenith_modulation)
 zenith_warnings(zenith_preview)
+
+# Receive-only capture for hardware sessions. The one program that opens a physical
+# port: an input only, with no transmit route and no call to send().
+add_executable(zenith_listen apps/zenith_listen.cpp)
+target_link_libraries(zenith_listen PRIVATE TaureonMidiEngine::WinmmTransport)
+zenith_warnings(zenith_listen)
+
+# Sends a fixed script of control changes and logs the replies. It refuses every other
+# message type before a port is opened. Run it only with the owner's approval.
+add_executable(zenith_probe apps/zenith_probe.cpp)
+target_link_libraries(zenith_probe PRIVATE TaureonMidiEngine::WinmmTransport)
+zenith_warnings(zenith_probe)
+
+# Runs a SummitSession on a physical port. Everything it transmits goes through the
+# session, so it can send the mapped parameters only; without a set step it opens the
+# input alone. Run it only with the owner's approval.
+add_executable(zenith_session apps/zenith_session.cpp)
+target_link_libraries(zenith_session PRIVATE zenith_app TaureonMidiEngine::WinmmTransport)
+zenith_warnings(zenith_session)
 
 # The preview must not be able to write to a device. Keep that a build-time fact:
 # neither the model nor the preview program may link anything that can send MIDI.
@@ -70,6 +91,13 @@ foreach(library_target zenith_summit zenith_patch zenith_app)
         endif()
     endforeach()
 endforeach()
+
+# The plug-in needs JUCE, which is large and under AGPLv3. It is off by default so the
+# libraries, tools and tests build without it; the preset vs2022-x64-plugin turns it on.
+option(ZENITH_BUILD_PLUGIN "Build the JUCE plug-in (fetches JUCE)" OFF)
+if(ZENITH_BUILD_PLUGIN)
+    add_subdirectory(plugin)
+endif()
 
 include(CTest)
 if(BUILD_TESTING)

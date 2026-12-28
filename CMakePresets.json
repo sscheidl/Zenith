@@ -5,29 +5,70 @@
       "name": "vs2022-x64",
       "displayName": "Visual Studio 2022 x64, pinned engine from build/engine",
       "generator": "Visual Studio 17 2022",
-      "architecture": { "value": "x64", "strategy": "set" },
+      "architecture": {
+        "value": "x64",
+        "strategy": "set"
+      },
       "binaryDir": "${sourceDir}/build/${presetName}",
       "cacheVariables": {
         "CMAKE_PREFIX_PATH": "${sourceDir}/build/engine"
       }
+    },
+    {
+      "name": "vs2022-x64-plugin",
+      "displayName": "Visual Studio 2022 x64 with the JUCE plug-in",
+      "inherits": "vs2022-x64",
+      "cacheVariables": {
+        "ZENITH_BUILD_PLUGIN": "ON"
+      }
     }
   ],
   "buildPresets": [
-    { "name": "debug", "configurePreset": "vs2022-x64", "configuration": "Debug" },
-    { "name": "release", "configurePreset": "vs2022-x64", "configuration": "Release" }
+    {
+      "name": "debug",
+      "configurePreset": "vs2022-x64",
+      "configuration": "Debug"
+    },
+    {
+      "name": "release",
+      "configurePreset": "vs2022-x64",
+      "configuration": "Release"
+    },
+    {
+      "name": "plugin-debug",
+      "configurePreset": "vs2022-x64-plugin",
+      "configuration": "Debug",
+      "targets": [
+        "ZenithSpike_VST3",
+        "ZenithSpike_Standalone"
+      ]
+    },
+    {
+      "name": "plugin-release",
+      "configurePreset": "vs2022-x64-plugin",
+      "configuration": "Release",
+      "targets": [
+        "ZenithSpike_VST3",
+        "ZenithSpike_Standalone"
+      ]
+    }
   ],
   "testPresets": [
     {
       "name": "debug",
       "configurePreset": "vs2022-x64",
       "configuration": "Debug",
-      "output": { "outputOnFailure": true }
+      "output": {
+        "outputOnFailure": true
+      }
     },
     {
       "name": "release",
       "configurePreset": "vs2022-x64",
       "configuration": "Release",
-      "output": { "outputOnFailure": true }
+      "output": {
+        "outputOnFailure": true
+      }
     }
   ]
 }
