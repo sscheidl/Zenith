@@ -48,6 +48,12 @@ add_executable(zenith_preview apps/zenith_preview.cpp)
 target_link_libraries(zenith_preview PRIVATE zenith_modulation)
 zenith_warnings(zenith_preview)
 
+# Receive-only capture for hardware sessions. The one program that opens a physical
+# port: an input only, with no transmit route and no call to send().
+add_executable(zenith_listen apps/zenith_listen.cpp)
+target_link_libraries(zenith_listen PRIVATE TaureonMidiEngine::WinmmTransport)
+zenith_warnings(zenith_listen)
+
 # The preview must not be able to write to a device. Keep that a build-time fact:
 # neither the model nor the preview program may link anything that can send MIDI.
 foreach(offline_target zenith_modulation zenith_preview)
