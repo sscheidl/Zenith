@@ -153,6 +153,10 @@ public:
     [[nodiscard]] Slot active_slot() const;
 
     void set_mode(Mode mode);
+    // Forgets everything observed: values, unfinished sequences, expected echoes and
+    // the queued events and notes.
+    // For a new connection, where nothing seen on the old one describes the device.
+    void reset();
     [[nodiscard]] taureon::midi::Result<void> select_part(Part part);
     [[nodiscard]] taureon::midi::Result<void> set_channels(ChannelConfig channels);
 

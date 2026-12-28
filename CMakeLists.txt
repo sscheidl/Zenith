@@ -40,6 +40,7 @@ zenith_warnings(zenith_patch)
 
 # Glue above the session: the one-way feed to the preview and the session script runner.
 add_library(zenith_app STATIC
+    src/app/HostBridge.cpp
     src/app/HostParams.cpp
     src/app/PreviewFeed.cpp
     src/app/SessionScript.cpp)
