@@ -486,9 +486,11 @@ void test_reset_forgets_the_old_connection() {
     CHECK(session.set_parameter(ParamId::lfo1_phase, 10));
     CHECK(session.pending_echo_count() == 1);
     rig.transport.receive({0xb0, 29, 50}); // first half of a cutoff pair, then the cut
-    static_cast<void>(session.drain_events());
+    rig.transport.receive({0x90, 60, 100}); // a note still queued at the cut
 
     session.reset();
+    const auto after_reset = session.drain();
+    CHECK(after_reset.events.empty() && after_reset.performance.empty());
     CHECK(!session.parameter(Slot::single, ParamId::filter_resonance).value);
     CHECK(!session.parameter(Slot::single, ParamId::lfo1_phase).value);
     CHECK(session.pending_echo_count() == 0);
@@ -499,7 +501,6 @@ void test_reset_forgets_the_old_connection() {
     CHECK(!session.parameter(Slot::single, ParamId::filter_frequency).value);
     const auto events = session.drain_events();
     CHECK(count(events, EventKind::device_edit) == 0);
-    CHECK(count(events, EventKind::pending_dropped) >= 1);
     // A complete pair afterwards works as usual.
     rig.transport.receive_all({{0xb0, 29, 50}, {0xb0, 61, 64}});
     CHECK(session.parameter(Slot::single, ParamId::filter_frequency).value == 101);

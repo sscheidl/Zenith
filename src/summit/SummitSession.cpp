@@ -105,6 +105,9 @@ void SummitSession::reset() {
     values_ = {};
     ++mode_changes_; // a send in progress went to the old connection
     drop_volatile(now, "reset");
+    // Queued events and notes describe the old connection too.
+    events_.clear();
+    performance_.clear();
 }
 
 taureon::midi::Result<void> SummitSession::select_part(const Part part) {

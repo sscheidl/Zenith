@@ -8,6 +8,9 @@
 //     settings and the parameter values, and send nothing. Loading a state into a
 //     connected instance disconnects it.
 //   - Connecting sends nothing either; only a later change of a parameter is sent.
+//   - The host may load a state on any thread. The connection settings therefore live
+//     behind a mutex and not in JUCE's state tree, which this file never touches
+//     directly, and each load is counted so the message thread can react to it.
 //   - No MIDI is touched on the audio thread. A parameter change stores a number; a
 //     timer on the message thread does the rest.
 #include <zenith/app/HostBridge.hpp>
@@ -18,6 +21,7 @@
 
 #include <chrono>
 #include <cmath>
+#include <mutex>
 #include <optional>
 
 namespace {
@@ -52,6 +56,18 @@ struct Connection {
     int part_b{3};
 };
 
+constexpr const char* state_type = "ZENITH_SPIKE";
+
+Connection connection_from(const juce::ValueTree& tree) {
+    Connection result;
+    result.port = tree.getProperty("port", "").toString();
+    result.multi = tree.getProperty("mode", "single").toString() == "multi";
+    result.global = juce::jlimit(1, 16, static_cast<int>(tree.getProperty("global", 1)));
+    result.part_a = juce::jlimit(1, 16, static_cast<int>(tree.getProperty("partA", 2)));
+    result.part_b = juce::jlimit(1, 16, static_cast<int>(tree.getProperty("partB", 3)));
+    return result;
+}
+
 class ZenithProcessor final : public juce::AudioProcessor,
                               private juce::AudioProcessorValueTreeState::Listener,
                               private juce::Timer {
@@ -59,7 +75,7 @@ public:
     ZenithProcessor()
         : AudioProcessor(
               BusesProperties().withOutput("Output", juce::AudioChannelSet::stereo(), true)),
-          state_(*this, nullptr, "ZENITH_SPIKE", layout()),
+          state_(*this, nullptr, state_type, layout()),
           session_(transport_, summit::SessionConfig{}, steady_clock()), bridge_(session_) {
         for (const auto& param : bridge_.params()) state_.addParameterListener(param.id, this);
         startTimerHz(30);
@@ -89,29 +105,22 @@ public:
         return both;
     }
     [[nodiscard]] Connection connection() const {
-        const auto& tree = state_.state;
-        Connection result;
-        result.port = tree.getProperty("port", "").toString();
-        result.multi = tree.getProperty("mode", "single").toString() == "multi";
-        result.global = juce::jlimit(1, 16, static_cast<int>(tree.getProperty("global", 1)));
-        result.part_a = juce::jlimit(1, 16, static_cast<int>(tree.getProperty("partA", 2)));
-        result.part_b = juce::jlimit(1, 16, static_cast<int>(tree.getProperty("partB", 3)));
-        return result;
+        std::scoped_lock lock(settings_mutex_);
+        return settings_;
     }
     void set_connection(const Connection& value) {
         if (connected_) return;
-        auto& tree = state_.state;
-        tree.setProperty("port", value.port, nullptr);
-        tree.setProperty("mode", value.multi ? "multi" : "single", nullptr);
-        tree.setProperty("global", value.global, nullptr);
-        tree.setProperty("partA", value.part_a, nullptr);
-        tree.setProperty("partB", value.part_b, nullptr);
+        std::scoped_lock lock(settings_mutex_);
+        settings_ = value;
     }
+    // Changes with every loaded state: an open editor then shows the loaded settings.
+    [[nodiscard]] std::uint32_t settings_version() const noexcept { return loads_.load(); }
     [[nodiscard]] bool connected() const noexcept { return connected_; }
     [[nodiscard]] juce::String status() const { return status_; }
 
     void connect() {
         if (connected_) return;
+        const auto loads = loads_.load(); // a state loaded from here on ends the connection
         const auto chosen = connection();
         const auto fail = [this](const juce::String& why) { status_ = "Not connected: " + why; };
         if (chosen.port.isEmpty()) return fail("no port chosen");
@@ -138,24 +147,34 @@ public:
         // Nothing seen on an earlier connection describes this one: values, half-received
         // sequences and expected echoes go, even when mode and channels are unchanged.
         session_.reset();
+        // A failed open or a lost port leaves the transport in a state only close() ends.
+        if (transport_.state() != midi::TransportState::closed) {
+            static_cast<void>(transport_.close());
+        }
         midi::MidiConnectionRequest request;
         request.receive_route = input;
         request.transmit_route = output;
         const auto opened = transport_.open(request);
-        if (!opened) return fail(opened.error().message);
+        if (!opened) {
+            static_cast<void>(transport_.close()); // so the next attempt can open again
+            return fail(opened.error().message);
+        }
 
         adopt_all(); // what the host holds now is not sent
-        bridge_.set_enabled(true);
         connected_ = true;
-        sent_ = failed_ = received_ = 0;
+        connected_load_ = loads;
+        sent_ = failed_ = received_ = problems_ = 0;
         update_status();
+        // Not when a state was loaded meanwhile: the timer then ends this connection.
+        if (loads_.load() == loads) bridge_.set_enabled(true);
     }
-    void disconnect() {
+    void disconnect(const juce::String& why = {}) {
         if (!connected_) return;
         bridge_.set_enabled(false);
-        static_cast<void>(transport_.close());
+        const auto closed = transport_.close();
         connected_ = false;
-        status_ = "Not connected";
+        status_ = why.isEmpty() ? juce::String("Not connected") : "Not connected: " + why;
+        if (!closed) status_ += " (closing the port failed: " + juce::String(closed.error().message) + ")";
     }
 
     // --- AudioProcessor ------------------------------------------------------------
@@ -181,22 +200,34 @@ public:
     void changeProgramName(int, const juce::String&) override {}
 
     void getStateInformation(juce::MemoryBlock& destination) override {
-        if (const auto xml = state_.copyState().createXml()) copyXmlToBinary(*xml, destination);
+        auto tree = state_.copyState(); // a copy of its own, taken under JUCE's lock
+        const auto chosen = connection();
+        tree.setProperty("port", chosen.port, nullptr);
+        tree.setProperty("mode", chosen.multi ? "multi" : "single", nullptr);
+        tree.setProperty("global", chosen.global, nullptr);
+        tree.setProperty("partA", chosen.part_a, nullptr);
+        tree.setProperty("partB", chosen.part_b, nullptr);
+        if (const auto xml = tree.createXml()) copyXmlToBinary(*xml, destination);
     }
     void setStateInformation(const void* data, int size) override {
         const auto xml = getXmlFromBinary(data, size);
-        if (xml == nullptr || !xml->hasTagName(state_.state.getType())) return;
+        if (xml == nullptr || !xml->hasTagName(state_type)) return;
+        const auto tree = juce::ValueTree::fromXml(*xml);
         // A loaded state replaces port, mode and channels, so an open connection no
         // longer matches what the settings show. Stop sending at once; this may be any
         // thread, so the port itself is closed by the timer on the message thread.
         bridge_.set_enabled(false);
-        state_loaded_.store(true);
+        loads_.fetch_add(1);
+        {
+            std::scoped_lock lock(settings_mutex_);
+            settings_ = connection_from(tree);
+        }
         // Loaded values belong to the song, not to the Summit: mark them before and
         // after, because the host may deliver its notifications now or later.
-        loading_.store(true);
-        state_.replaceState(juce::ValueTree::fromXml(*xml));
+        loading_.fetch_add(1);
+        state_.replaceState(tree);
         adopt_all();
-        loading_.store(false);
+        loading_.fetch_sub(1);
     }
 
 private:
@@ -205,7 +236,7 @@ private:
         for (std::size_t index = 0; index < params.size(); ++index) {
             if (id != juce::StringRef(params[index].id.c_str())) continue;
             const auto rounded = static_cast<std::uint16_t>(std::lround(value));
-            if (loading_.load()) {
+            if (loading_.load() != 0) {
                 bridge_.adopt(index, rounded);
             } else {
                 bridge_.host_changed(index, rounded);
@@ -222,13 +253,15 @@ private:
         }
     }
     void timerCallback() override {
-        if (state_loaded_.exchange(false) && connected_) {
-            disconnect();
-            status_ = "Not connected: a saved state was loaded";
+        const auto loads = loads_.load();
+        if (connected_ && loads != connected_load_) disconnect("a saved state was loaded");
+        if (connected_ && transport_.state() != midi::TransportState::open) {
+            disconnect("the connection to the port was lost");
         }
         const auto result = bridge_.pump();
         const auto& params = bridge_.params();
         for (const auto& update : result.to_host) {
+            if (loads_.load() != loads) break; // a state loaded meanwhile keeps its values
             if (auto* param = state_.getParameter(params[update.index].id)) {
                 param->beginChangeGesture();
                 param->setValueNotifyingHost(
@@ -240,22 +273,28 @@ private:
         sent_ += result.sent;
         failed_ += result.failed;
         received_ += result.to_host.size();
+        problems_ += result.problems;
         update_status();
     }
     void update_status() {
         status_ = "Connected to " + connection().port + ": " + juce::String(sent_) +
                   " sent, " + juce::String(received_) + " from the Summit" +
-                  (failed_ != 0 ? ", " + juce::String(failed_) + " failed" : juce::String());
+                  (failed_ != 0 ? ", " + juce::String(failed_) + " failed" : juce::String()) +
+                  (problems_ != 0 ? ", " + juce::String(problems_) + " input problems"
+                                  : juce::String());
     }
 
     juce::AudioProcessorValueTreeState state_;
     midi::winmm::WinmmTransport transport_;
     summit::SummitSession session_;
     app::HostBridge bridge_;
-    std::atomic<bool> loading_{false};
-    std::atomic<bool> state_loaded_{false};
+    mutable std::mutex settings_mutex_;
+    Connection settings_;
+    std::atomic<int> loading_{0};           // state loads in progress
+    std::atomic<std::uint32_t> loads_{0};   // state loads so far
+    std::uint32_t connected_load_{};        // loads_ when the connection was made
     bool connected_{};
-    std::size_t sent_{}, failed_{}, received_{};
+    std::size_t sent_{}, failed_{}, received_{}, problems_{};
     juce::String status_{"Not connected"};
 };
 
@@ -264,32 +303,28 @@ class ZenithEditor final : public juce::AudioProcessorEditor, private juce::Time
 public:
     explicit ZenithEditor(ZenithProcessor& processor)
         : AudioProcessorEditor(processor), processor_(processor), params_(processor) {
-        const auto chosen = processor_.connection();
-        auto ports = processor_.port_names();
-        if (chosen.port.isNotEmpty()) ports.addIfNotAlreadyThere(chosen.port);
-        port_.addItemList(ports, 1);
         port_.setTextWhenNothingSelected("MIDI port");
-        port_.setSelectedId(ports.indexOf(chosen.port) + 1, juce::dontSendNotification);
         mode_.addItemList({"Single", "Multi"}, 1);
-        mode_.setSelectedId(chosen.multi ? 2 : 1, juce::dontSendNotification);
         const auto channel = [this](juce::ComboBox& box, juce::Label& label,
-                                    const juce::String& text, const int value) {
+                                    const juce::String& text) {
             for (int number = 1; number <= 16; ++number) box.addItem(juce::String(number), number);
-            box.setSelectedId(value, juce::dontSendNotification);
             label.setText(text, juce::dontSendNotification);
             label.setJustificationType(juce::Justification::centredRight);
             addAndMakeVisible(label);
             addAndMakeVisible(box);
             box.onChange = [this] { store(); };
         };
-        channel(global_, global_label_, "Global", chosen.global);
-        channel(part_a_, part_a_label_, "Part A", chosen.part_a);
-        channel(part_b_, part_b_label_, "Part B", chosen.part_b);
+        channel(global_, global_label_, "Global");
+        channel(part_a_, part_a_label_, "Part A");
+        channel(part_b_, part_b_label_, "Part B");
+        show_settings();
         port_.onChange = [this] { store(); };
         mode_.onChange = [this] { store(); };
         connect_.onClick = [this] {
             if (processor_.connected()) {
                 processor_.disconnect();
+            } else if (shown_version_ != processor_.settings_version()) {
+                show_settings(); // a state was loaded: show it first, connect on the next click
             } else {
                 store();
                 processor_.connect();
@@ -343,7 +378,22 @@ private:
         chosen.part_b = part_b_.getSelectedId();
         processor_.set_connection(chosen);
     }
+    // Fills the controls from the processor's settings, as after a loaded state.
+    void show_settings() {
+        shown_version_ = processor_.settings_version();
+        const auto chosen = processor_.connection();
+        auto ports = processor_.port_names();
+        if (chosen.port.isNotEmpty()) ports.addIfNotAlreadyThere(chosen.port);
+        port_.clear(juce::dontSendNotification);
+        port_.addItemList(ports, 1);
+        port_.setSelectedId(ports.indexOf(chosen.port) + 1, juce::dontSendNotification);
+        mode_.setSelectedId(chosen.multi ? 2 : 1, juce::dontSendNotification);
+        global_.setSelectedId(chosen.global, juce::dontSendNotification);
+        part_a_.setSelectedId(chosen.part_a, juce::dontSendNotification);
+        part_b_.setSelectedId(chosen.part_b, juce::dontSendNotification);
+    }
     void refresh() {
+        if (shown_version_ != processor_.settings_version()) show_settings();
         const bool connected = processor_.connected();
         connect_.setButtonText(connected ? "Disconnect" : "Connect");
         for (auto* box : {&port_, &mode_, &global_, &part_a_, &part_b_}) box->setEnabled(!connected);
@@ -352,6 +402,7 @@ private:
     void timerCallback() override { refresh(); }
 
     ZenithProcessor& processor_;
+    std::uint32_t shown_version_{};
     juce::ComboBox port_, mode_, global_, part_a_, part_b_;
     juce::Label global_label_, part_a_label_, part_b_label_, status_;
     juce::TextButton connect_;
