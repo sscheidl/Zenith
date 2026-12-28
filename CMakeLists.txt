@@ -54,6 +54,12 @@ add_executable(zenith_listen apps/zenith_listen.cpp)
 target_link_libraries(zenith_listen PRIVATE TaureonMidiEngine::WinmmTransport)
 zenith_warnings(zenith_listen)
 
+# Sends a fixed script of control changes and logs the replies. It refuses every other
+# message type before a port is opened. Run it only with the owner's approval.
+add_executable(zenith_probe apps/zenith_probe.cpp)
+target_link_libraries(zenith_probe PRIVATE TaureonMidiEngine::WinmmTransport)
+zenith_warnings(zenith_probe)
+
 # The preview must not be able to write to a device. Keep that a build-time fact:
 # neither the model nor the preview program may link anything that can send MIDI.
 foreach(offline_target zenith_modulation zenith_preview)

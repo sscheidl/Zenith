@@ -4,8 +4,8 @@
 WinMM input `Summit` (USB) and no output; its end line reports 0 transmitted, 0 dropped.
 Zenith revision `7a4b970` plus the uncommitted `zenith_listen`. Engine 0.5.0 at `d96d252`.
 
-Not recorded: Summit OS version, Windows build and driver version. Record them before
-the next session.
+Summit OS 126.778, as read by the owner later that day; official firmware, no community build. Not recorded: Windows build and
+driver version.
 
 The raw log stays outside the repository. SHA-256 of the 480 s capture:
 `d598b45a16d650ee61dc14a8cab7939957118b504157f46a05064bd288aea5a7` (3,965 messages).
