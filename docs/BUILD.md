@@ -76,6 +76,20 @@ $env:ZENITH_SUMMIT_BACKUP_DIR = '<path to the Summit backup>\Presets'
 ctest --preset release -R LocalBackupTests -V
 ```
 
+Plug-in spike, optional. The first configure fetches JUCE 9.0.7 (used under AGPLv3,
+see [framework-decision.md](framework-decision.md)) and refuses any other commit. It
+needs about 1.7 GB in `build/vs2022-x64-plugin`. Build the two configurations one after
+the other; started at the same time they collide in the shared folder:
+
+```powershell
+cmake --preset vs2022-x64-plugin
+cmake --build --preset plugin-release
+cmake --build --preset plugin-debug
+```
+
+The result is `build/vs2022-x64-plugin/plugin/ZenithSpike_artefacts/<config>/VST3/Zenith Spike.vst3`
+and a standalone program beside it. The presets above this block never fetch JUCE.
+
 Everything generated lands in `build/`, which is ignored by git and can be deleted.
 
 ## Layout
