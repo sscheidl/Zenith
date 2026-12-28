@@ -5,7 +5,8 @@
 // Safety rules of this file:
 //   - A new or reloaded instance is never connected. Connecting is a click by the user,
 //     with the port, the mode and the channels in view. Saved songs restore those
-//     settings and the parameter values, and send nothing.
+//     settings and the parameter values, and send nothing. Loading a state into a
+//     connected instance disconnects it.
 //   - Connecting sends nothing either; only a later change of a parameter is sent.
 //   - No MIDI is touched on the audio thread. A parameter change stores a number; a
 //     timer on the message thread does the rest.
@@ -134,6 +135,9 @@ public:
         if (chosen.multi && chosen.part_a == chosen.part_b) {
             return fail("Part A and Part B need different channels");
         }
+        // Nothing seen on an earlier connection describes this one: values, half-received
+        // sequences and expected echoes go, even when mode and channels are unchanged.
+        session_.reset();
         midi::MidiConnectionRequest request;
         request.receive_route = input;
         request.transmit_route = output;
@@ -182,6 +186,11 @@ public:
     void setStateInformation(const void* data, int size) override {
         const auto xml = getXmlFromBinary(data, size);
         if (xml == nullptr || !xml->hasTagName(state_.state.getType())) return;
+        // A loaded state replaces port, mode and channels, so an open connection no
+        // longer matches what the settings show. Stop sending at once; this may be any
+        // thread, so the port itself is closed by the timer on the message thread.
+        bridge_.set_enabled(false);
+        state_loaded_.store(true);
         // Loaded values belong to the song, not to the Summit: mark them before and
         // after, because the host may deliver its notifications now or later.
         loading_.store(true);
@@ -213,6 +222,10 @@ private:
         }
     }
     void timerCallback() override {
+        if (state_loaded_.exchange(false) && connected_) {
+            disconnect();
+            status_ = "Not connected: a saved state was loaded";
+        }
         const auto result = bridge_.pump();
         const auto& params = bridge_.params();
         for (const auto& update : result.to_host) {
@@ -240,6 +253,7 @@ private:
     summit::SummitSession session_;
     app::HostBridge bridge_;
     std::atomic<bool> loading_{false};
+    std::atomic<bool> state_loaded_{false};
     bool connected_{};
     std::size_t sent_{}, failed_{}, received_{};
     juce::String status_{"Not connected"};

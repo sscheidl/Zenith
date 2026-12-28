@@ -99,6 +99,14 @@ void SummitSession::set_mode(const Mode mode) {
     drop_volatile(now, "mode change");
 }
 
+void SummitSession::reset() {
+    const auto now = clock_();
+    std::scoped_lock lock(mutex_);
+    values_ = {};
+    ++mode_changes_; // a send in progress went to the old connection
+    drop_volatile(now, "reset");
+}
+
 taureon::midi::Result<void> SummitSession::select_part(const Part part) {
     std::scoped_lock lock(mutex_);
     if (config_.mode != Mode::multi) {

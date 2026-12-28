@@ -479,6 +479,32 @@ void test_echo_expiry_during_send_is_not_an_echo() {
     CHECK(state.value == 10 && state.origin == Origin::editor && !state.echo_confirmed);
 }
 
+void test_reset_forgets_the_old_connection() {
+    Rig rig(Mode::single);
+    auto& session = *rig.session;
+    rig.transport.receive({0xb0, 79, 64});
+    CHECK(session.set_parameter(ParamId::lfo1_phase, 10));
+    CHECK(session.pending_echo_count() == 1);
+    rig.transport.receive({0xb0, 29, 50}); // first half of a cutoff pair, then the cut
+    static_cast<void>(session.drain_events());
+
+    session.reset();
+    CHECK(!session.parameter(Slot::single, ParamId::filter_resonance).value);
+    CHECK(!session.parameter(Slot::single, ParamId::lfo1_phase).value);
+    CHECK(session.pending_echo_count() == 0);
+    CHECK(session.mode() == Mode::single && session.channels() == channels);
+
+    // The second half arriving on the new connection must not complete the old first.
+    rig.transport.receive({0xb0, 61, 64});
+    CHECK(!session.parameter(Slot::single, ParamId::filter_frequency).value);
+    const auto events = session.drain_events();
+    CHECK(count(events, EventKind::device_edit) == 0);
+    CHECK(count(events, EventKind::pending_dropped) >= 1);
+    // A complete pair afterwards works as usual.
+    rig.transport.receive_all({{0xb0, 29, 50}, {0xb0, 61, 64}});
+    CHECK(session.parameter(Slot::single, ParamId::filter_frequency).value == 101);
+}
+
 void test_performance_events() {
     Rig rig(Mode::multi);
     auto& session = *rig.session;
@@ -533,6 +559,7 @@ int main() {
     test_mode_change_during_send_stays_empty();
     test_channel_change_during_send_is_not_an_echo();
     test_echo_expiry_during_send_is_not_an_echo();
+    test_reset_forgets_the_old_connection();
     test_performance_events();
     test_handlers_are_released();
     return zenith::test::finish("SessionTests");

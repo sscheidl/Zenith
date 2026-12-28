@@ -14,6 +14,8 @@ controls above JUCE's generic parameter list.
 | Rule | Why |
 | --- | --- |
 | A new or reloaded instance is never connected. The user chooses port, Single or Multi and the three channels, then clicks Connect. | Loading a song must not touch the Summit. Mode and channels cannot be read from the device yet, so they are chosen in view. |
+| Loading a saved state or preset into a connected instance disconnects it. | The loaded port, mode and channels would otherwise differ from the connection in use. |
+| Every Connect starts with an empty session: no values, half-received sequences or expected echoes from an earlier connection. | Half of a two-message value from before must not be completed by the new connection. |
 | Connecting sends nothing. Only a later change of a parameter is sent. | The song's values would otherwise overwrite the patch on the Summit. |
 | Values loaded from a saved song are never sent. | The same. |
 | A parameter of a slot the mode does not address is not sent, now or later: Single parameters in Multi mode, Part parameters in Single mode. | The Summit has no such slot at that moment. |
@@ -43,3 +45,5 @@ a starting value to check against the Summit, not a detection.
 - Whether the JUCE parameter notifications arrive as assumed during a state load; the
   code marks loaded values before and after the load for that reason.
 - Port loss while connected, and two instances on the same port.
+- Disconnecting on a state load: it is plug-in code without an automated test. The
+  session reset it relies on at the next Connect is tested in `SessionTests`.
