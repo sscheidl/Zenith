@@ -1,0 +1,7 @@
+run_id,date,approval,configuration,versions,route,wiring,sample_rate_hz,buffer_frames,monitor_owner,test,host_reported_in_ms,host_reported_out_ms,host_compensation,repetitions,missed,analog_loopback_median_samples,analog_loopback_p95_samples,analog_loopback_min_samples,analog_loopback_max_samples,midi_onset_median_samples,midi_onset_p95_samples,midi_onset_min_samples,midi_onset_max_samples,status,notes
+A-48k-128,,,48k-128,,loopback,,48000,128,none,analog-loopback,,,,16,,,,,,,,,,NOT MEASURED,
+B-48k-128-track,,,48k-128,,host-audio-track,,48000,128,none,midi-onset,,,,32,,,,,,,,,,NOT MEASURED,
+B-48k-128-aux,,,48k-128,,host-aux,,48000,128,studio-one,midi-onset,,,,32,,,,,,,,,,NOT MEASURED,
+A-48k-512,,,48k-512,,loopback,,48000,512,none,analog-loopback,,,,16,,,,,,,,,,NOT MEASURED,
+B-48k-512-track,,,48k-512,,host-audio-track,,48000,512,none,midi-onset,,,,32,,,,,,,,,,NOT MEASURED,
+B-48k-512-aux,,,48k-512,,host-aux,,48000,512,studio-one,midi-onset,,,,32,,,,,,,,,,NOT MEASURED,

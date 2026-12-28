@@ -1,0 +1,7 @@
+/build/
+/.work/
+/tmp/
+/outputs/
+/out/
+*.user
+.vs/

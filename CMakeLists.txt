@@ -1,0 +1,66 @@
+cmake_minimum_required(VERSION 3.25)
+project(Zenith VERSION 0.1.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+include(cmake/ZenithEngine.cmake)
+
+function(zenith_warnings target)
+    if(MSVC)
+        target_compile_options(${target} PRIVATE /W4 /WX /permissive- /EHsc /utf-8)
+    else()
+        target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+endfunction()
+
+# Local modulation model and its rendering. No MIDI, no engine, no device access.
+add_library(zenith_modulation STATIC
+    src/modulation/LfoPreview.cpp
+    src/modulation/PreviewRender.cpp)
+target_include_directories(zenith_modulation PUBLIC include)
+zenith_warnings(zenith_modulation)
+
+# Summit meaning on top of the engine's transport interface and MIDI parser.
+add_library(zenith_summit STATIC
+    src/summit/ControlStream.cpp
+    src/summit/Parameters.cpp
+    src/summit/SummitSession.cpp)
+target_include_directories(zenith_summit PUBLIC include)
+target_link_libraries(zenith_summit PUBLIC TaureonMidiEngine::MidiEngine)
+zenith_warnings(zenith_summit)
+
+# Offline .syx classification on top of the engine's framing and file handling.
+add_library(zenith_patch STATIC
+    src/patch/SummitFiles.cpp)
+target_include_directories(zenith_patch PUBLIC include)
+target_link_libraries(zenith_patch PUBLIC TaureonMidiEngine::MidiEngine)
+zenith_warnings(zenith_patch)
+
+# One-way glue from session observations to the preview.
+add_library(zenith_app STATIC
+    src/app/PreviewFeed.cpp)
+target_link_libraries(zenith_app PUBLIC zenith_summit zenith_modulation)
+zenith_warnings(zenith_app)
+
+add_executable(zenith_preview apps/zenith_preview.cpp)
+target_link_libraries(zenith_preview PRIVATE zenith_modulation)
+zenith_warnings(zenith_preview)
+
+# The preview must not be able to write to a device. Keep that a build-time fact:
+# neither the model nor the preview program may link anything that can send MIDI.
+foreach(offline_target zenith_modulation zenith_preview)
+    get_target_property(offline_links ${offline_target} LINK_LIBRARIES)
+    foreach(offline_link IN LISTS offline_links)
+        if(offline_link AND NOT offline_link STREQUAL "zenith_modulation")
+            message(FATAL_ERROR
+                "${offline_target} must stay free of MIDI code, but links ${offline_link}")
+        endif()
+    endforeach()
+endforeach()
+
+include(CTest)
+if(BUILD_TESTING)
+    add_subdirectory(tests)
+endif()
