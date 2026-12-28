@@ -1,6 +1,6 @@
 # Framework for the Zenith plug-in and GUI: decision
 
-2026-12-28 · **Decided by the owner on 2026-12-28: JUCE 9, binaries under AGPLv3.** Nothing is implemented yet, and the release tag is not pinned yet.
+2026-12-28 · **Decided by the owner on 2026-12-28: JUCE 9, binaries under AGPLv3.** Pinned to 9.0.7; a spike is built and measured (section 5), the real plug-in is not.
 
 **Recommendation: JUCE 9, pinned to one release tag, with the τAUREON MIDI Engine kept
 for all MIDI.** The decision that comes with it is the licence of the distributed
@@ -96,9 +96,29 @@ at the same time). The plug-in is `Zenith Spike`; it sends no MIDI and opens no 
 | 1404416602 | `summit.filter.frequency/b` | B Filter Frequency |
 | 300241309 | `summit.lfo1.phase/b` | B LFO 1 Phase |
 
-**NOT MEASURED:** anything in Studio Pro. Open there: whether `vstp<ParamID>` reads and
-sets these parameters, what value text the host shows (the plug-in reports the
-parameters as continuous, `steps=0`), and whether a saved song reopens with the values.
+### In Studio Pro (MEASURED 2026-12-28)
+
+`Zenith Spike` loaded on an instrument track by the owner; read and set through the
+owner's `fender-studio-mcp` server (`live_instrument_params`,
+`live_set_instrument_param`). Studio Pro version not recorded.
+
+| Question | Result |
+| --- | --- |
+| Does the host reach the parameters as `vstp<ParamID>`? | Yes, all nine. An invented id was reported as missing. |
+| What does the host report per parameter? | A raw range of 0 to 10,000 and the plug-in's own value text, the Summit value as an integer ("201"). |
+| Can a value be set? | Yes, by value text ("201", "61") and by normalised value (90/127 gave the text "90"). The other parameters stayed at 0. |
+
+The owner's screenshots of the plug-in's generic editor show the nine parameters, and
+after the sets the values 61, 90 and 201 at the three parameters that were set.
+
+**A saved song reopens with the values.** The owner saved, closed and reopened the song
+and reported the same window. Read through `vstp<ParamID>` afterwards: 61, 90 and 201
+at the three parameters, 0 at the other six.
+
+All three questions of the spike are answered with yes. **NOT MEASURED:** a restart of
+Studio Pro itself (the bridge session was the same before and after, so the program kept
+running), host automation of the parameters, and any connection to the Summit: the
+spike has none.
 
 ## Sources
 
