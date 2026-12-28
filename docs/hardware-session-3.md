@@ -38,6 +38,7 @@ bit in place and can end one step off.
 
 ## Not measured
 
-- The Multi edit buffer (command 42) and stored slots.
-- The other CC pairs, and Multi mode.
+- Stored slots. The Multi edit buffer and Multi mode followed in
+  [session 4](hardware-session-4.md).
+- The other CC pairs.
 - Whether a front-panel move during a read affects the reply.

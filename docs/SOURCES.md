@@ -46,7 +46,7 @@ Sources, read 2026-12-28:
 | LFO Phase settings | "Free; 0deg to 357deg (in 3deg increments)"; with any setting but Free the LFO restarts at that point on each key press | [N-DET] LFO 1 and LFO 2 menus |
 | Single patch channel | Data is sent and received on the Global channel only; the Part channels carry nothing | [N-APP] channel table |
 | Multi patch, transmit | Each Part is transmitted on its own channel; nothing on the Global channel | [N-APP] channel table, [N-DET] PartA Chan |
-| Multi patch, receive | Each Part accepts data on its assigned channel | [N-APP] channel table |
+| Multi patch, receive | Each Part accepts data on its assigned channel | [N-APP] channel table; MEASURED 2026-12-28 for resonance and cutoff, see [hardware-session-4.md](hardware-session-4.md) |
 | Channel settings | `PartA Chan`, `PartB Chan`, `Globl Chan`, each 1–16 | [N-DET] MIDI pages |
 | Panel moves are transmitted | Controls send MIDI when `Local` is On and `CC/NRPN` is Transmit or Rec+Tran | [N-DET] Local Control |
 | Bank import destination | A bank keeps a reference to its original memory location and is loaded back there | [N-APP] Patch import via SysEx |
