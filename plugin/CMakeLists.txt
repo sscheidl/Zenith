@@ -1,6 +1,6 @@
-# The Zenith plug-in spike: nine host parameters, saved state, no editor of its own and
-# no MIDI output. It answers three questions before the real plug-in is built: are the
-# VST3 ParamIDs stable, does the host reach them, and does a saved song reopen.
+# The Zenith plug-in, still under its spike name and without the real panel: nine host
+# parameters, saved state, and a connection to the Summit that only the user switches on.
+# It is the one Zenith target besides the tools that links the physical MIDI backend.
 #
 # JUCE 9.0.7 is dual-licensed; Zenith uses it under AGPLv3 (docs/framework-decision.md).
 enable_language(C) # JUCE builds a few C sources
@@ -47,7 +47,7 @@ juce_add_plugin(ZenithSpike
     COPY_PLUGIN_AFTER_BUILD FALSE
     VST3_CATEGORIES Instrument)
 
-target_sources(ZenithSpike PRIVATE SpikeProcessor.cpp)
+target_sources(ZenithSpike PRIVATE ZenithPlugin.cpp)
 target_compile_definitions(ZenithSpike PUBLIC
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
@@ -59,5 +59,5 @@ if(MSVC)
     target_compile_options(ZenithSpike PRIVATE /utf-8)
 endif()
 target_link_libraries(ZenithSpike
-    PRIVATE zenith_app juce::juce_audio_utils
+    PRIVATE zenith_app TaureonMidiEngine::WinmmTransport juce::juce_audio_utils
     PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)

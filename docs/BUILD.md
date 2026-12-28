@@ -76,7 +76,7 @@ $env:ZENITH_SUMMIT_BACKUP_DIR = '<path to the Summit backup>\Presets'
 ctest --preset release -R LocalBackupTests -V
 ```
 
-Plug-in spike, optional. The first configure fetches JUCE 9.0.7 (used under AGPLv3,
+Plug-in, optional (what it does: [plugin.md](plugin.md)). The first configure fetches JUCE 9.0.7 (used under AGPLv3,
 see [framework-decision.md](framework-decision.md)) and refuses any other commit. It
 needs about 1.7 GB in `build/vs2022-x64-plugin`. Build the two configurations one after
 the other; started at the same time they collide in the shared folder:
@@ -114,6 +114,7 @@ ever links anything else: the preview has no device write path by construction.
 | `SessionTests` | Channels and parts, limits, incomplete sequences, echo, failures |
 | `SessionStressTests` | The session with handlers on several threads, an editor sending and a reader polling; five runs of 20,000 rounds |
 | `SessionScriptTests` | Script steps for `zenith_session`: what is accepted, what is sent, what is reported |
+| `HostBridgeTests` | Host parameters to the session and back: what is sent, what never is, no feedback loop |
 | `HostParamTests` | The host parameter list and its pinned VST3 ParamIDs |
 | `PatchFileTests` | File shapes and byte-preserving round trips on synthetic data |
 | `ModulationTests` | LFO model, fixtures, repeatable output |
