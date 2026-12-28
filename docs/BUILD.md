@@ -7,7 +7,7 @@
 | Repository | `https://github.com/sscheidl/TAUREON-Synth-Tool-V4` |
 | Source revision | `d96d252cead0457d18d1b9df17f3cbf16d9b48a0` (`main`, includes the WMS watcher shutdown fix `1efaa26`) |
 | Package | `TaureonMidiEngine` **0.5.0**, requested `EXACT` |
-| Components linked by Zenith | `Core` only (`TaureonMidiEngine::MidiEngine`) |
+| Components linked by Zenith | Libraries and tools: `Core` only (`TaureonMidiEngine::MidiEngine`). One test: `WinMM` (`TaureonMidiEngine::WinmmTransport`) |
 | Pin files | [cmake/engine-revision.txt](../cmake/engine-revision.txt), [cmake/ZenithEngine.cmake](../cmake/ZenithEngine.cmake) |
 
 The revision is the one the D-50 librarian already pins, so both consumers build
@@ -21,9 +21,12 @@ revision, builds it, installs it to `build/engine` and writes a revision stamp.
 `cmake/ZenithEngine.cmake` refuses to configure when the package version or the stamp
 differs from the pin.
 
-Zenith requests the `Core` component alone. The WinMM library is installed with the
-package but no Zenith target links it, and the WMS transport is not built. No test or
-tool in this milestone can open a MIDI port.
+Every Zenith library and the preview tool link the `Core` component alone, and
+`CMakeLists.txt` fails the configure step if one of the libraries ever links a
+backend. The `WinMM` component is linked by a single test, `WinmmBoundaryTests`. It
+constructs the transport, asks Windows which ports exist and puts a `SummitSession` on
+the closed transport; it never calls `open()`, so no port is opened and nothing is
+sent. The WMS transport is not built.
 
 ## Toolchain (MEASURED 2026-12-28)
 
@@ -87,6 +90,19 @@ Everything generated lands in `build/`, which is ignored by git and can be delet
 
 `CMakeLists.txt` fails the configure step if `zenith_modulation` or `zenith_preview`
 ever links anything else: the preview has no device write path by construction.
+
+## Tests
+
+| Test | Subject |
+| --- | --- |
+| `ControlStreamTests` | Parameter map, CC pair and NRPN encoding and assembly |
+| `SessionTests` | Channels and parts, limits, incomplete sequences, echo, failures |
+| `SessionStressTests` | The session with handlers on several threads, an editor sending and a reader polling; five runs of 20,000 rounds |
+| `PatchFileTests` | File shapes and byte-preserving round trips on synthetic data |
+| `ModulationTests` | LFO model, fixtures, repeatable output |
+| `PreviewIntegrationTests` | Fake MIDI stream to snapshot, with nothing transmitted |
+| `WinmmBoundaryTests` | The installed WinMM backend behind the session, never opened |
+| `LocalBackupTests` | Optional, the owner's backups in place |
 
 ## Fake transport
 

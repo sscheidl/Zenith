@@ -60,6 +60,17 @@ foreach(offline_target zenith_modulation zenith_preview)
     endforeach()
 endforeach()
 
+# No Zenith library may link a physical backend in this milestone; the transport stays
+# injected. Checked on the direct link lists of the libraries.
+foreach(library_target zenith_summit zenith_patch zenith_app)
+    get_target_property(library_links ${library_target} LINK_LIBRARIES)
+    foreach(library_link IN LISTS library_links)
+        if(library_link MATCHES "Winmm|Wms")
+            message(FATAL_ERROR "${library_target} must not link ${library_link}")
+        endif()
+    endforeach()
+endforeach()
+
 include(CTest)
 if(BUILD_TESTING)
     add_subdirectory(tests)

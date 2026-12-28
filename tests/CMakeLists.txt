@@ -15,6 +15,10 @@ zenith_test(SessionTests zenith_summit)
 zenith_test(PatchFileTests zenith_patch)
 zenith_test(ModulationTests zenith_modulation)
 zenith_test(PreviewIntegrationTests zenith_app)
+zenith_test(SessionStressTests zenith_summit)
+
+# The only target that links a physical backend. It never opens a port.
+zenith_test(WinmmBoundaryTests zenith_summit TaureonMidiEngine::WinmmTransport)
 
 # Optional check of the owner's verified backups, read in place and never modified.
 # Runs only when ZENITH_SUMMIT_BACKUP_DIR names the "Presets" folder; otherwise it is

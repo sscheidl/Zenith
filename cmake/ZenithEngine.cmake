@@ -3,9 +3,10 @@
 # pinned as well. tools/AcquireEngine.ps1 builds that revision and leaves the stamp
 # checked here inside the installation prefix.
 #
-# Milestone 1 links the Core component only: no WinMM or WMS code is part of any
-# Zenith target, so no test or tool can open a physical MIDI port.
-find_package(TaureonMidiEngine 0.5.0 EXACT CONFIG REQUIRED COMPONENTS Core)
+# The Zenith libraries and tools link the Core component only, so none of them can open
+# a physical MIDI port. WinMM is requested for one test, WinmmBoundaryTests, which
+# links the backend, lists ports and never opens one. WMS is not built.
+find_package(TaureonMidiEngine 0.5.0 EXACT CONFIG REQUIRED COMPONENTS Core WinMM)
 
 file(STRINGS "${CMAKE_CURRENT_LIST_DIR}/engine-revision.txt" ZENITH_ENGINE_REVISION LIMIT_COUNT 1)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS

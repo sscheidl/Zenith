@@ -4,8 +4,10 @@ Zenith is an independent editor for the Novation Summit on official firmware, an
 first reference product for reusable τAUREON editor components.
 
 This repository currently holds **milestone 1, the Windows offline foundation**. It
-builds and tests without MIDI ports, a Summit or a DAW. It cannot open a physical MIDI
-port: only the engine's Core component is linked.
+builds and tests without MIDI ports, a Summit or a DAW. The Zenith libraries and the
+preview tool link the engine's Core component only and cannot open a physical MIDI
+port. One test links the engine's WinMM backend to prove the boundary; it lists ports
+and never opens one.
 
 | Part | What it does | Where |
 | --- | --- | --- |
