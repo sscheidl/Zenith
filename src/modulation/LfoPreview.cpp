@@ -104,6 +104,8 @@ void LfoPreview::transport_continue(const Nanos) { clock_stopped_ = false; }
 
 void LfoPreview::transport_stop(const Nanos) { clock_stopped_ = true; }
 
+void LfoPreview::input_lost(const Nanos) { anchor_phase_.reset(); }
+
 void LfoPreview::reset() {
     base_.reset();
     base_time_.reset();

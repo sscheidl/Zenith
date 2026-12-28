@@ -80,6 +80,7 @@ enum class EventKind : std::uint8_t {
     pending_dropped,    // unfinished sequences discarded by a mode, part or loss event
     echo_expired,       // an expected echo never arrived within the window
     data_loss,          // the transport reported lost input
+    queue_overflow,     // nobody drained in time; the oldest queued entries were dropped
 };
 
 struct SessionEvent {
@@ -91,6 +92,9 @@ struct SessionEvent {
     std::optional<ParamId> param;
     std::optional<std::uint16_t> value;
     std::string detail;
+    // True when `value` became the visible state. A local edit that a newer device edit
+    // or a mode change overtook during the send is reported with false.
+    bool applied{};
 };
 
 // Notes and clock are not parameters, but the modulation preview needs them with the
@@ -110,6 +114,20 @@ struct PerformanceEvent {
     std::optional<Slot> slot; // unset for channel-less realtime messages
     std::uint8_t note{};
     std::uint8_t velocity{};
+};
+
+// Both queues and the visible state, taken at one instant. A consumer that relates
+// notes to parameter changes needs them together: drained one after the other, a note
+// could overtake the change that came before it.
+struct SessionBatch {
+    std::vector<SessionEvent> events;
+    std::vector<PerformanceEvent> performance;
+    // Resynchronizes a consumer after queue_overflow.
+    std::array<std::array<ParamState, param_count>, slot_count> values{};
+
+    [[nodiscard]] const ParamState& value(const Slot slot, const ParamId id) const {
+        return values[static_cast<std::size_t>(slot)][static_cast<std::size_t>(id)];
+    }
 };
 
 // Owns the Summit meaning of one MIDI connection: which channel is which part, how the
@@ -146,6 +164,8 @@ public:
         std::optional<Part> part = std::nullopt);
 
     [[nodiscard]] ParamState parameter(Slot slot, ParamId id) const;
+    [[nodiscard]] SessionBatch drain();
+    // One queue only, for consumers that do not relate the two.
     [[nodiscard]] std::vector<SessionEvent> drain_events();
     [[nodiscard]] std::vector<PerformanceEvent> drain_performance();
     [[nodiscard]] std::size_t pending_echo_count() const;
@@ -164,7 +184,7 @@ private:
     void apply_incoming(Nanos now, Slot slot, const ControlValue& value);
     void push_event(EventKind kind, Nanos now, std::uint8_t channel, std::optional<Slot> slot,
                     std::optional<ParamId> param, std::optional<std::uint16_t> value,
-                    std::string detail = {});
+                    std::string detail = {}, bool applied = false);
     void note_events(Nanos now, const std::vector<StreamNote>& notes);
     void expire_echoes(Nanos now);
     void drop_volatile(Nanos now, const std::string& reason);
@@ -185,6 +205,11 @@ private:
     std::vector<PerformanceEvent> performance_;
     std::uint64_t next_sequence_{1};
     std::uint64_t next_token_{1};
+    // Counted up so that a send in progress notices a mode change made while it ran.
+    std::uint64_t mode_changes_{};
+    // The send in progress (send_mutex_ allows one) and whether its echo came back.
+    std::uint64_t sending_token_{};
+    bool sending_echoed_{};
 };
 
 [[nodiscard]] const char* to_string(Mode mode) noexcept;

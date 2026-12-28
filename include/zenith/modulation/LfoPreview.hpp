@@ -100,6 +100,9 @@ public:
     void transport_start(Nanos time);
     void transport_continue(Nanos time);
     void transport_stop(Nanos time);
+    // Input was lost: ticks or a key press may be missing, so the phase is unknown
+    // until the next retrigger. Values observed so far stay.
+    void input_lost(Nanos time);
     // Patch, part or connection change: forget everything observed so far.
     void reset();
 
