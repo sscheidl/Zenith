@@ -249,7 +249,9 @@ int main(int argc, char** argv) {
                 static_cast<std::uint8_t>(step.bytes[0] & 0x0f), step.bytes[1]};
             if (status == 0x90 && step.bytes[2] != 0) {
                 sounding.push_back(key);
-            } else if (status == 0x90 || status == 0x80) {
+            } else if ((status == 0x90 || status == 0x80) && sent) {
+                // A release that was not sent leaves the note sounding: keep it listed so
+                // the end of the script tries again.
                 std::erase(sounding, key);
             }
         }
